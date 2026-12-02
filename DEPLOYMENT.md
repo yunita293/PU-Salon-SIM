@@ -210,8 +210,72 @@ git commit -m "feat: ..."
 git push origin main
 ```
 
-Cloudflare Workers Builds otomatis: install → `npm run build` → `npx wrangler deploy`.
-Lihat log di **Workers & Pages → pu-salon-sim → Deployments**.
+GitHub Actions otomatis: `npm ci` → `npm run build` → `wrangler deploy`.
+Lihat log di tab **Actions** repo Anda.
+
+---
+
+## 6B. Domain kustom (opsional)
+
+Cloudflare Workers **hanya bisa memakai domain yang zona DNS-nya ada di akun
+Cloudflare yang sama** dengan Worker. Jadi urutannya:
+
+### 1) Siapkan domain sebagai zone
+
+- **Beli/daftarkan domain** (mis. `pu-salon.id`, `salon-anda.com`).
+- Di **Cloudflare Dashboard → Add a site**, masukkan domain, pilih plan **Free**.
+- Di registrar, ganti **nameserver** ke dua NS dari Cloudflare
+  (bentuknya `xxx.ns.cloudflare.com`). Tunggu status zone menjadi **Active**
+  (biasanya 5–30 menit, maksimal 24 jam).
+
+### 2) Pasang ke Worker
+
+**Cara A — dashboard (tanpa commit):**
+
+1. **Workers & Pages → pu-salon-sim → Settings → Domains & Routes**.
+2. **Add → Custom domain**, isi `salon.domainanda.com` (atau apex `domainanda.com`).
+3. **Add domain** — Cloudflare membuat record DNS-nya otomatis.
+4. Tunggu status **Active** dan sertifikat SSL terbit (otomatis, gratis).
+
+**Cara B — lewat config (ikut auto-deploy):**
+
+Tambahkan di `wrangler.jsonc`:
+
+```jsonc
+  "routes": [
+    { "pattern": "salon.domainanda.com", "custom_domain": true }
+  ],
+```
+
+lalu commit & push. GitHub Actions akan deploy dan domain terpasang otomatis.
+Tambahkan satu entri per hostname (mis. apex dan `www`).
+
+**Cara C — CLI lokal:**
+
+```bash
+npm run cf:deploy
+```
+
+Setelah `routes` di atas ada di `wrangler.jsonc`, perintah ini langsung
+memasang domainnya.
+
+### 3) Verifikasi
+
+```bash
+curl https://salon.domainanda.com/api/health
+curl -I https://salon.domainanda.com/
+```
+
+Yang harus benar:
+
+- `/api/health` → `{"ok":true,...}`
+- `/api/state` tanpa token → **401**
+- Header keamanan tetap ada (`Content-Security-Policy`, `HSTS`, `X-Frame-Options`)
+- Login demo berjalan dan data tersinkron ke D1 yang sama
+
+> Setelah domain aktif, `pu-salon-sim.<subdomain>.workers.dev` tetap bisa
+> dipakai sebagai alamat cadangan. Session login memakai `sessionStorage`
+> per-origin, jadi user perlu login ulang di domain baru.
 
 ---
 
