@@ -32,9 +32,9 @@ jobs:
       - name: Cek secret Cloudflare
         id: secret
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN2 }}
         run: |
-          if [ -n "$CLOUDFLARE_API_TOKEN" ]; then
+          if [ -n "$CF_TOKEN" ]; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
           else
             echo "ready=false" >> "$GITHUB_OUTPUT"
@@ -42,7 +42,7 @@ jobs:
             {
               echo "### Deploy dilewati"
               echo ""
-              echo "Tambahkan repository secret **CLOUDFLARE_API_TOKEN** di"
+              echo "Tambahkan repository secret **CLOUDFLARE_API_TOKEN** (atau **CLOUDFLARE_API_TOKEN2**) di"
               echo "Settings -> Secrets and variables -> Actions, lalu jalankan ulang workflow ini."
             } >> "$GITHUB_STEP_SUMMARY"
           fi
@@ -59,6 +59,6 @@ jobs:
         if: steps.secret.outputs.ready == 'true'
         uses: cloudflare/wrangler-action@v3
         with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN2 }}
           wranglerVersion: "4.170.0"
           command: deploy

@@ -105,6 +105,8 @@ setiap push ke `main` (atau manual).
 1. Buka fork Anda: `https://github.com/yunita293/PU-Salon-SIM`.
 2. **Settings → Secrets and variables → Actions → New repository secret**.
 3. Name: `CLOUDFLARE_API_TOKEN`, Value: token dari langkah di atas.
+   *(Nama `CLOUDFLARE_API_TOKEN2` juga diterima oleh workflow — berguna jika nama
+   pertama sudah terpakai.)*
 4. *(opsional, jika punya >1 akun Cloudflare)* tambahkan secret
    `CLOUDFLARE_ACCOUNT_ID` dengan Account ID Anda.
 
