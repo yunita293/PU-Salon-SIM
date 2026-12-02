@@ -12,14 +12,13 @@
     "run_worker_first": ["/api/*"]
   },
 
-  // WAJIB: ganti database_id dengan milik akun Cloudflare Anda.
-  // Buat database dengan: npm run db:create
-  // lalu salin "database_id" dari output ke sini.
+  // Database D1 milik akun Cloudflare Anda (sudah dibuat).
+  // Cek dengan: npm run db:create / `wrangler d1 list`
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "pu-salon-db",
-      "database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID",
+      "database_id": "f0b204a3-b08b-4999-a016-d3eae496999d",
       "migrations_dir": "migrations"
     }
   ]
