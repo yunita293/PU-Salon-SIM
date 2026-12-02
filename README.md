@@ -109,6 +109,7 @@ Sistem Informasi Manajemen Enterprise Resource Planning (ERP) modern, responsif,
 - **Iconography**: Lucide React
 - **Palet Desain**: Warm Ivory (`#FAF8F5`), Champagne Beige/Gold (`#C5A880`, `#D4AF37`), Dark Charcoal (`#1C1B1F`), White
 - **Penyimpanan State**: Engine Relasional Reaktif — `localStorage` (offline-first) + sinkronisasi Cloudflare D1 saat login
+- **Autentikasi**: akun di tabel `users` D1, password ter-hash **PBKDF2-SHA256 + salt**, token HMAC ber-TTL, otorisasi per-role di server
 - **Bahasa & Lokalisasi**: 100% Bahasa Indonesia, Format Rupiah (`Rp`), Zona Waktu WIB
 
 ---
@@ -116,8 +117,11 @@ Sistem Informasi Manajemen Enterprise Resource Planning (ERP) modern, responsif,
 ## 🔐 Keamanan Data
 
 - **Tidak ada API key di frontend.** Secret wajib disimpan di backend; hanya variabel `VITE_*` yang masuk ke bundle publik.
-- **Sesi login** disimpan di `sessionStorage` dan berakhir otomatis setelah 30 menit tanpa aktivitas.
+- **Tidak ada akun demo / password hardcoded.** Kunjungan pertama membuat akun Owner lewat layar setup; akun berikutnya dibuat dari menu **Akun & Staf**. Password disimpan sebagai hash PBKDF2-SHA256 di D1.
+- **Otorisasi di server, bukan di UI.** Staf tidak bisa membaca `finances`, tidak bisa menulis modul inventaris/keuangan, dan menerima PII pelanggan yang sudah tersamarkan. Setiap perubahan state dicatat di `audit_logs`.
+- **Sesi login** disimpan di `sessionStorage`, divalidasi ulang ke server, dan berakhir otomatis setelah 30 menit tanpa aktivitas. Reset password / nonaktifkan akun langsung mencabut token lama.
 - **Mode Privasi** aktif secara default: nomor HP, alamat, dan tanggal lahir pelanggan disamarkan. Hanya Owner/Admin yang dapat menampilkannya.
+- **Konflik data** dideteksi dengan versi per-key; penyimpanan yang menimpa perubahan pengguna lain ditolak (409) alih-alih menimpa diam-diam.
 - **Ekspor CSV** dilindungi dari formula injection.
 - **Security header** (CSP, HSTS, anti-frame, referrer policy) dikonfigurasi di `vercel.json` dan `public/_headers` (untuk Cloudflare).
 - Jalankan `npm run security:check` sebelum commit untuk memindai potensi secret.

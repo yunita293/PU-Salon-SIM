@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
 import {
   SALON_PROFILE,
   INITIAL_STAFF,
@@ -108,6 +108,7 @@ export const AppProvider = ({ children }) => {
   // Cloudflare D1 sync state
   const [dbStatus, setDbStatus] = useState('offline'); // 'connecting' | 'connected' | 'offline'
   const dbHydratedRef = useRef(false);
+  const dbVersionsRef = useRef({});
   // Token bearer dari worker (disimpan di sessionStorage, bukan localStorage)
   const [authToken, setAuthToken] = useState(() => loadSession('authToken', null));
   const authTokenRef = useRef(authToken);
@@ -130,14 +131,55 @@ export const AppProvider = ({ children }) => {
       : extra
   );
 
+  // Fetch dengan bearer token otomatis (dipakai modul yang butuh API server).
+  const apiFetch = useCallback((path, options = {}) => {
+    const headers = {
+      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(options.headers || {})
+    };
+    return fetch(path, { ...options, headers: authHeaders(headers) });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Sinkronkan satu key ke D1 hanya setelah hidrasi selesai & token tersedia.
+  // `baseVersion` dipakai server untuk mendeteksi konflik tulis (409).
   const syncKeyToD1 = (key, value) => {
     if (!dbHydratedRef.current || !authTokenRef.current) return;
+    const baseVersion = dbVersionsRef.current[key];
     fetch(`/api/state/${encodeURIComponent(key)}`, {
       method: 'PUT',
       headers: authHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ value })
-    }).catch(() => {});
+      body: JSON.stringify({ value, baseVersion })
+    })
+      .then(async (res) => {
+        if (res.status === 401) {
+          logout('expired');
+          return;
+        }
+        if (res.status === 403) {
+          showToast('error', 'Akses Ditolak', 'Role Anda tidak diizinkan mengubah data ini.');
+          return;
+        }
+        if (res.status === 409) {
+          const data = await res.json().catch(() => ({}));
+          if (typeof data.version === 'number') {
+            dbVersionsRef.current[key] = data.version;
+          }
+          showToast(
+            'warning',
+            'Data Sudah Diubah Pengguna Lain',
+            'Muat ulang halaman untuk memuat versi terbaru sebelum menyimpan lagi.'
+          );
+          return;
+        }
+        if (res.ok) {
+          const data = await res.json().catch(() => ({}));
+          if (typeof data.version === 'number') {
+            dbVersionsRef.current[key] = data.version;
+          }
+        }
+      })
+      .catch(() => {});
   };
 
   // Hidrasi dari D1 setelah login (token tersedia). Jika kosong, seed data awal.
@@ -157,39 +199,48 @@ export const AppProvider = ({ children }) => {
           cache: 'no-store',
           headers: authHeaders()
         });
+        if (res.status === 401) {
+          if (!cancelled) logout('expired');
+          return;
+        }
         if (!res.ok) throw new Error(`D1 API ${res.status}`);
         const data = await res.json();
         if (cancelled) return;
 
         const remoteState = data?.state || {};
+        dbVersionsRef.current = data?.versions || {};
         const canSeed = userRole === 'owner' || userRole === 'admin';
         if (Object.keys(remoteState).length === 0 && canSeed) {
-          await fetch('/api/state/bulk', {
+          const seedEntries = {
+            staff,
+            services,
+            products,
+            batches,
+            customers,
+            appointments,
+            transactions,
+            suppliers,
+            pos: purchaseOrders,
+            finances: financialRecords,
+            movements,
+            warehouses,
+            warehouseStock,
+            requisitions,
+            goodsReceipts,
+            stockTransfers,
+            stockAdjustments,
+            purchaseReturns
+          };
+          const seedRes = await fetch('/api/state/bulk', {
             method: 'POST',
             headers: authHeaders({ 'Content-Type': 'application/json' }),
-            body: JSON.stringify({
-              entries: {
-                staff,
-                services,
-                products,
-                batches,
-                customers,
-                appointments,
-                transactions,
-                suppliers,
-                pos: purchaseOrders,
-                finances: financialRecords,
-                movements,
-                warehouses,
-                warehouseStock,
-                requisitions,
-                goodsReceipts,
-                stockTransfers,
-                stockAdjustments,
-                purchaseReturns
-              }
-            })
+            body: JSON.stringify({ entries: seedEntries })
           });
+          if (seedRes.ok) {
+            dbVersionsRef.current = Object.fromEntries(
+              Object.keys(seedEntries).map((key) => [key, 1])
+            );
+          }
         } else {
           if (remoteState.staff) setStaff(remoteState.staff);
           if (remoteState.services) setServices(remoteState.services);
@@ -224,6 +275,34 @@ export const AppProvider = ({ children }) => {
     };
 
     hydrateFromD1();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authToken]);
+
+  // Validasi token saat aplikasi dibuka: menangkap user nonaktif, role berubah,
+  // atau password direset dari perangkat lain.
+  useEffect(() => {
+    if (!authToken) return undefined;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch('/api/auth/me', { headers: authHeaders(), cache: 'no-store' });
+        if (res.status === 401) {
+          if (!cancelled) logout('expired');
+          return;
+        }
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!cancelled && data?.user) {
+          setUserRole(data.user.role);
+          sessionStorage.setItem('pu_salon_role', JSON.stringify(data.user.role));
+        }
+      } catch {
+        // Biarkan sesi berjalan; status DB akan menunjukkan offline.
+      }
+    })();
     return () => {
       cancelled = true;
     };
@@ -288,62 +367,132 @@ export const AppProvider = ({ children }) => {
   }, [authToken]);
   useEffect(() => { localStorage.setItem('pu_salon_ownerProfile', JSON.stringify(ownerProfile)); }, [ownerProfile]);
 
-  // Autentikasi — validasi kredensial demo lokal (offline-first) lalu tukar
-  // dengan bearer token dari worker bila tersedia. Tanpa worker, aplikasi tetap
-  // berjalan offline dan hanya memakai localStorage.
-  const demoAccounts = [
-    { id: 'owner', role: 'owner', name: 'Yuni Puspita', email: 'owner@pusalon.co.id', label: 'Owner / Pemilik', password: 'demo123' },
-    { id: 'admin', role: 'admin', name: 'Dian Kartika', email: 'admin@pusalon.co.id', label: 'Admin Salon', password: 'demo123' },
-    { id: 'staff', role: 'staff', name: 'Budi Santoso', email: 'staff@pusalon.co.id', label: 'Staf / Stylist', password: 'demo123' }
-  ];
+  // Autentikasi — sepenuhnya divalidasi server. Tidak ada kredensial di klien.
+  const [authStatus, setAuthStatus] = useState({ loading: true, setupRequired: false, hasUsers: false });
 
-  const login = async ({ email, password }) => {
-    const account = demoAccounts.find(a => a.email.toLowerCase() === String(email || '').trim().toLowerCase());
-    if (!account || password !== account.password) {
-      return { success: false, message: 'Email atau password tidak sesuai. Gunakan akun demo di bawah.' };
+  const refreshAuthStatus = async () => {
+    try {
+      const res = await fetch('/api/auth/status', { cache: 'no-store' });
+      const data = await res.json().catch(() => ({}));
+      const next = {
+        loading: false,
+        setupRequired: Boolean(data?.setupRequired),
+        hasUsers: Boolean(data?.hasUsers)
+      };
+      setAuthStatus(next);
+      return next;
+    } catch {
+      const next = { loading: false, setupRequired: false, hasUsers: true, offline: true };
+      setAuthStatus(next);
+      return next;
     }
-    setUserRole(account.role);
-    if (account.role === 'staff') setActiveStaffId('stf-1');
-    // Tulis eksplisit agar role tetap benar saat halaman di-refresh,
-    // meskipun nilai state tidak berubah dari sesi sebelumnya.
-    sessionStorage.setItem('pu_salon_role', JSON.stringify(account.role));
-    sessionStorage.setItem('pu_salon_activeStaffId', JSON.stringify(account.role === 'staff' ? 'stf-1' : activeStaffId));
-    const profile = account.role === 'owner'
+  };
+
+  useEffect(() => {
+    refreshAuthStatus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const applySession = (user, token) => {
+    const role = user?.role || 'staff';
+    setUserRole(role);
+    sessionStorage.setItem('pu_salon_role', JSON.stringify(role));
+
+    if (role === 'staff') {
+      setActiveStaffId((prev) => prev || 'stf-1');
+      sessionStorage.setItem('pu_salon_activeStaffId', JSON.stringify('stf-1'));
+    }
+
+    const profile = role === 'owner'
       ? {
-          name: ownerProfile.name || account.name,
-          email: ownerProfile.email || account.email,
+          name: ownerProfile.name || user.name,
+          email: user.email,
           phone: ownerProfile.phone || '',
           avatar: ownerProfile.avatar || '',
-          label: ownerProfile.label || account.label
+          label: ownerProfile.label || 'Owner / Pemilik'
         }
-      : { name: account.name, email: account.email, phone: '', avatar: '', label: account.label };
-    setCurrentUser({
-      ...profile,
-      role: account.role,
-      loginAt: new Date().toISOString()
-    });
+      : {
+          name: user.name,
+          email: user.email,
+          phone: '',
+          avatar: '',
+          label: role === 'admin' ? 'Admin Salon' : 'Staf / Stylist'
+        };
+
+    setCurrentUser({ ...profile, id: user.id, role, loginAt: new Date().toISOString() });
     setIsAuthenticated(true);
     setPrivacyModeState(true);
+    setAuthToken(token || null);
+    authTokenRef.current = token || null;
+    dbHydratedRef.current = false;
+  };
 
-    // Tukar kredensial dengan bearer token worker (opsional).
+  const login = async ({ email, password }) => {
     try {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: account.email, password: account.password })
+        body: JSON.stringify({ email, password })
       });
-      if (res.ok) {
-        const data = await res.json();
-        setAuthToken(data?.token || null);
-      } else {
-        setAuthToken(null);
-      }
-    } catch {
-      setAuthToken(null);
-    }
+      const data = await res.json().catch(() => ({}));
 
-    showToast('success', 'Login Berhasil', `Selamat datang kembali, ${profile.name}!`);
-    return { success: true, account };
+      if (!res.ok || !data?.ok) {
+        return {
+          success: false,
+          message: data?.error || 'Email atau password tidak sesuai.'
+        };
+      }
+
+      applySession(data.user, data.token);
+      showToast('success', 'Login Berhasil', `Selamat datang kembali, ${data.user.name}!`);
+      return { success: true, user: data.user };
+    } catch {
+      return {
+        success: false,
+        message: 'Tidak dapat menghubungi server. Periksa koneksi internet Anda.'
+      };
+    }
+  };
+
+  // Setup awal: hanya tersedia saat belum ada akun sama sekali.
+  const setupOwner = async ({ name, email, password }) => {
+    try {
+      const res = await fetch('/api/auth/setup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, email, password })
+      });
+      const data = await res.json().catch(() => ({}));
+
+      if (!res.ok || !data?.ok) {
+        return { success: false, message: data?.error || 'Gagal membuat akun Owner.' };
+      }
+
+      setAuthStatus({ loading: false, setupRequired: false, hasUsers: true });
+      applySession(data.user, data.token);
+      showToast('success', 'Akun Owner Dibuat', `Selamat datang, ${data.user.name}.`);
+      return { success: true };
+    } catch {
+      return { success: false, message: 'Tidak dapat menghubungi server.' };
+    }
+  };
+
+  // Ganti password sendiri — token lama otomatis tidak berlaku.
+  const changePassword = async ({ currentPassword, newPassword }) => {
+    try {
+      const res = await fetch('/api/auth/password', {
+        method: 'POST',
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ currentPassword, newPassword })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ok) {
+        return { success: false, message: data?.error || 'Gagal mengganti password.' };
+      }
+      return { success: true, reLogin: true };
+    } catch {
+      return { success: false, message: 'Tidak dapat menghubungi server.' };
+    }
   };
 
   // Owner: perbarui profil akun sendiri (nama, foto, kontak, jabatan)
@@ -355,11 +504,6 @@ export const AppProvider = ({ children }) => {
       : prev
     );
     showToast('success', 'Profil Owner Diperbarui', `Nama tampilan kini: ${next.name}.`);
-  };
-
-  const loginAs = (roleId) => {
-    const account = demoAccounts.find(a => a.role === roleId) || demoAccounts[0];
-    return login({ email: account.email, password: account.password });
   };
 
   const logout = (reason) => {
@@ -380,7 +524,9 @@ export const AppProvider = ({ children }) => {
       'Sesi Berakhir',
       idle
         ? 'Sesi berakhir otomatis setelah 30 menit tanpa aktivitas. Silakan masuk kembali.'
-        : 'Anda telah keluar dari sistem dengan aman.'
+        : reason === 'expired'
+          ? 'Sesi Anda sudah tidak berlaku (password berubah atau akun dinonaktifkan). Silakan masuk kembali.'
+          : 'Anda telah keluar dari sistem dengan aman.'
     );
   };
 
@@ -1549,9 +1695,12 @@ export const AppProvider = ({ children }) => {
         dbStatus,
         ownerProfile,
         updateOwnerProfile,
-        demoAccounts,
+        authStatus,
+        refreshAuthStatus,
+        setupOwner,
+        changePassword,
+        apiFetch,
         login,
-        loginAs,
         logout,
         activeTab,
         setActiveTab,

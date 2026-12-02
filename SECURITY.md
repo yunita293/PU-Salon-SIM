@@ -7,8 +7,9 @@ Dokumen ini menjelaskan kontrol keamanan yang diterapkan pada **PU Salon & Barbe
 ## 1. Hasil audit singkat
 
 - **API key / secret:** tidak ditemukan API key, private key, token, atau kredensial lain yang ter-hardcode di source maupun riwayat git.
-- **Arsitektur:** frontend React (offline-first via `localStorage`) + Cloudflare Worker dengan database D1 untuk sinkronisasi state. Endpoint `/api/*` dilindungi bearer token bertanda tangan (lihat 2.5).
-- **Risiko utama:** data pelanggan (nama, nomor HP, alamat, tanggal lahir, catatan) disimpan plaintext dan disinkronkan ke D1; sesi login sebelumnya persisten tanpa batas waktu.
+- **Arsitektur:** frontend React (offline-first via `localStorage`) + Cloudflare Worker dengan database D1. Endpoint `/api/*` dilindungi token bertanda tangan dan otorisasi per-role **di server**.
+- **Autentikasi:** akun disimpan di tabel `users` D1. Password ter-hash **PBKDF2-SHA256 + salt acak**, tidak pernah disimpan atau dikirim sebagai teks biasa.
+- **Risiko tersisa:** data pelanggan masih disimpan plaintext di D1 (lihat bagian 3). Masking PII di server mencegah staf melihat data sensitif lewat API, tetapi pemilik database tetap dapat membacanya.
 
 ---
 
@@ -16,24 +17,30 @@ Dokumen ini menjelaskan kontrol keamanan yang diterapkan pada **PU Salon & Barbe
 
 ### 2.1 Manajemen secret
 
-- `.gitignore` mengabaikan `.env`, `.env.*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.keystore`, dan folder `secrets/`.
+- `.gitignore` mengabaikan `.env`, `.env.*`, `.dev.vars`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.keystore`, dan folder `secrets/`.
 - `.env.example` hanya berisi placeholder. **Hanya variabel `VITE_*` yang boleh ada di frontend**, karena semuanya ikut ter-bundle ke JavaScript publik.
 - `npm run security:check` memindai source untuk pola API key (AWS, Google, Stripe, OpenAI, GitHub, Slack, private key, URL database) dan memastikan tidak ada file `.env` yang ter-track git.
+- `AUTH_SECRET` disimpan sebagai **Cloudflare Secret** (`wrangler secret put AUTH_SECRET`) atau di `.dev.vars` lokal yang di-ignore. Nilainya tidak pernah masuk repo.
 
 > Secret sungguhan (payment gateway, WhatsApp API, database) harus disimpan di backend/serverless function dan diakses melalui endpoint API, bukan di bundle frontend.
 
 ### 2.2 Sesi & autentikasi
 
+- **Tidak ada kredensial hardcoded.** Sebelumnya tersedia akun demo `demo123`; akun tersebut sudah dihapus dari kode. User dibuat lewat setup awal atau menu **Akun & Staf**.
+- Password di-hash **PBKDF2-SHA256** dengan salt 16 byte acak. Jumlah iterasi disimpan di dalam hash sehingga bisa dinaikkan tanpa memaksa reset semua password. Default 100.000; bisa diatur lewat variabel `PBKDF2_ITERATIONS`.
+- Token login adalah **HMAC-SHA256** berisi `uid`, `role`, versi token, dan waktu kedaluwarsa (12 jam). Ditandatangani `AUTH_SECRET`.
+- Setiap request memverifikasi ulang token ke D1: user nonaktif, role berubah, atau password direset **langsung mencabut akses** tanpa menunggu token kedaluwarsa.
 - Status login, role, staf aktif, dan profil sesi disimpan di **`sessionStorage`**, bukan `localStorage`. Sesi hilang saat tab/browser ditutup.
 - **Auto-logout setelah 30 menit tanpa aktivitas** (mouse, keyboard, sentuhan, scroll).
-- Token JWT palsu yang sebelumnya disimpan di browser sudah dihapus.
-- Kunci sesi lama di `localStorage` dibersihkan otomatis saat aplikasi dimuat.
+- **Rate limit login:** maksimal 8 kegagalan per email dan 40 kegagalan per IP dalam 15 menit (IP dipisah agar satu jaringan NAT tidak memblokir semua akun). Kegagalan dicatat di `login_attempts` dan dibersihkan otomatis setelah 1 hari.
+- Endpoint setup (`/api/auth/setup`) otomatis mati setelah ada user pertama, sehingga tidak bisa dipakai untuk membuat Owner tambahan tanpa izin.
 
 ### 2.3 Data sensitif pelanggan (PII)
 
-- **Mode Privasi aktif secara default.** Nomor HP, alamat, dan tanggal lahir disamarkan di CRM, Kasir (POS), dan Booking.
-- Tombol **Tampilkan Data** hanya tersedia untuk **Owner/Admin**. Staf melihat data tersamarkan dan tidak dapat mematikannya.
-- Mode Privasi otomatis aktif kembali saat login, logout, atau berganti ke role staf.
+- **Masking dilakukan di server.** Saat role Staf meminta `/api/state`, field `phone`, `address`, `birthDate`, dan `notes` pada `customers` sudah tersamarkan. Data asli tidak pernah dikirim ke browser staf.
+- Saat staf menyimpan `customers`, server mengembalikan PII milik pelanggan lama dari database sehingga nilai tersamarkan tidak menimpa data asli.
+- **Mode Privasi aktif secara default** di UI. Tombol **Tampilkan Data** hanya tersedia untuk **Owner/Admin**.
+- Staf tidak menerima key `finances` sama sekali dari API.
 - Ekspor CSV (Keuangan & SCM) menetralkan **formula injection** (`=`, `+`, `-`, `@`) agar tidak dieksekusi saat dibuka di Excel/Google Sheets.
 - Tautan eksternal memakai `rel="noopener noreferrer"`.
 
@@ -51,36 +58,57 @@ Header yang dikirim:
 
 ### 2.5 API D1 (Cloudflare Worker)
 
-- `POST /api/auth/login` menukar kredensial demo dengan **bearer token HMAC-SHA256** (masa berlaku 12 jam) yang ditandatangani `AUTH_SECRET` milik server.
-- **Semua endpoint `/api/*` wajib token**, kecuali `/api/health` dan `/api/auth/login`. Tanpa token yang valid, `/api/state` mengembalikan **401 Unauthorized**.
-- `POST /api/state/bulk` dan `POST /api/state/reset` hanya untuk **Owner/Admin**; role Staf mendapat **403 Forbidden**.
+- `POST /api/auth/login` memverifikasi password terhadap hash di tabel `users`, lalu mengembalikan **bearer token HMAC-SHA256** (masa berlaku 12 jam).
+- Endpoint publik hanya `/api/health`, `/api/auth/status`, `/api/auth/login`, dan `/api/auth/setup` (aktif hanya saat belum ada user).
+- **Semua endpoint `/api/*` lain wajib token.** Tanpa token yang valid, `/api/state` mengembalikan **401 Unauthorized**.
+- Matriks otorisasi:
+
+  | Aksi | Owner | Admin | Staf |
+  | --- | --- | --- | --- |
+  | Baca semua state | ✅ | ✅ | ✅ kecuali `finances` |
+  | Tulis semua state | ✅ | ✅ | hanya `appointments`, `transactions`, `customers` |
+  | Lihat PII asli | ✅ | ✅ | ❌ (tersamarkan) |
+  | Bulk write / reset state | ✅ | ✅ / ❌ | ❌ |
+  | Kelola akun (buat, role, nonaktif, reset password) | ✅ | baca daftar saja | ❌ |
+
+- **Audit log:** login, setup, setiap tulis/bulk/reset state, perubahan user, reset password, dan penonaktifan dicatat di `audit_logs` (aktor, role, detail).
+- **Kontrol konflik:** setiap key di `app_state` punya `version`. Client mengirim `baseVersion`; jika sudah berubah, server mengembalikan **409 `VERSION_CONFLICT`** beserta versi terbaru, bukan menimpa diam-diam.
+- Owner terakhir yang aktif tidak bisa dinonaktifkan/dihapus, dan user tidak bisa menonaktifkan/menghapus akun sendiri.
 - Token disimpan di `sessionStorage` dan dihapus saat logout/auto-logout. Frontend tetap bisa dipakai offline (tanpa worker) memakai `localStorage`.
-- `role` dan `activeStaffId` **tidak** disinkronkan ke D1 karena bersifat sesi perangkat, sehingga sesi staf tidak menimpa role pengguna lain.
-- Set secret dengan `npx wrangler secret put AUTH_SECRET` (nilai acak panjang, mis. `openssl rand -hex 32`). Jangan pernah menaruhnya di `wrangler.jsonc`, `.env` yang ter-commit, atau frontend.
+- `role` dan `activeStaffId` **tidak** disinkronkan ke D1 karena bersifat sesi perangkat.
 
 ---
 
 ## 3. Batasan penting
 
-- **Masking di sisi klien bukan batas keamanan.** Pengguna yang membuka DevTools tetap dapat membaca `localStorage`/state dan data D1 yang diterima. Masking hanya mencegah PII terlihat sekilas di layar.
-- **Akun demo bersifat publik** (`owner/admin/staff@pusalon.co.id` / `demo123`). Siapa pun yang tahu kredensial ini dapat memperoleh token dan membaca data D1. Jangan gunakan kredensial ini untuk data nyata.
-- **Token bearer disimpan di `sessionStorage`** sehingga rentan jika terjadi XSS; CSP ketat membantu tetapi bukan jaminan. Auth produksi harus memakai cookie `HttpOnly`.
-- Data pelanggan masih disimpan plaintext di perangkat dan di D1. Siapa pun yang memiliki akses ke browser/profil pengguna atau database dapat membacanya.
-- Belum ada audit log akses PII, enkripsi at-rest, atau persetujuan (consent) pelanggan.
+- **Token bearer disimpan di `sessionStorage`** sehingga rentan jika terjadi XSS; CSP ketat membantu tetapi bukan jaminan. Alternatif yang lebih kuat adalah cookie `HttpOnly`, `Secure`, `SameSite=Strict`.
+- **Data pelanggan disimpan plaintext di D1.** Masking mencegah staf melihat PII lewat API, tetapi siapa pun dengan akses ke dashboard Cloudflare atau file backup D1 dapat membacanya. Enkripsi at-rest/field-level belum diterapkan.
+- **Belum ada MFA** untuk Owner/Admin.
+- **Belum ada audit akses baca PII** (audit hanya mencatat mutasi dan login).
+- **Mode offline** menyimpan salinan state di `localStorage` perangkat; perangkat bersama harus logout dan dibersihkan secara manual.
+- Rate limit memakai D1, bukan storage terdistribusi; cukup untuk salon kecil, tetapi bukan pertahanan DDoS menyeluruh (Cloudflare tetap melindungi di edge).
 
 ---
 
-## 4. Checklist sebelum produksi
+## 4. Checklist sebelum produksi (yang sudah vs belum)
 
-1. Pindahkan seluruh data ke backend dengan autentikasi server-side (cookie `HttpOnly`, `Secure`, `SameSite`) dan otorisasi per-role.
-2. Terapkan enkripsi at-rest untuk kolom PII dan enkripsi in-transit (HTTPS wajib).
-3. Tambahkan audit log setiap kali PII dilihat, diubah, atau diekspor.
-4. Terapkan field-level access control: staf hanya melihat field yang diperlukan untuk tugasnya.
-5. Tambahkan persetujuan pelanggan (consent) dan mekanisme hapus data (right to erasure).
-6. Rotasi kredensial demo, aktifkan MFA untuk Owner/Admin, dan terapkan password policy.
-7. Jalankan `npm audit`, `npm run security:check`, dan secret scanning (mis. gitleaks) di CI.
-8. Tinjau ulang CSP setelah menambahkan layanan eksternal baru.
-9. Set `AUTH_SECRET` di Cloudflare Worker (`wrangler secret put AUTH_SECRET`) dan rotasi berkala; jangan pernah commit nilainya.
+Sudah:
+
+- [x] Autentikasi server-side dengan password ter-hash (PBKDF2-SHA256 + salt).
+- [x] Otorisasi per-role di server + masking PII di server.
+- [x] Audit log mutasi dan login.
+- [x] Rate limit login dan pencabutan token saat reset/nonaktif.
+- [x] Deteksi konflik tulis (optimistic concurrency).
+- [x] Tidak ada kredensial demo di kode.
+- [x] Security header & security check di build.
+
+Belum / opsional:
+
+- [ ] Cookie `HttpOnly` + MFA untuk Owner/Admin.
+- [ ] Enkripsi at-rest untuk kolom PII dan audit akses baca PII.
+- [ ] Persetujuan pelanggan (consent) dan mekanisme hapus data (right to erasure).
+- [ ] Rotasi `AUTH_SECRET` berkala dan secret scanning (mis. gitleaks) di CI.
+- [ ] Uji beban/CPU untuk iterasi PBKDF2 di paket Workers yang dipakai.
 
 ---
 

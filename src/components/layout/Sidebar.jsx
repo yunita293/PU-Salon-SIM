@@ -213,14 +213,16 @@ export const Sidebar = ({ mobileOpen = false, onClose }) => {
             </button>
           </div>
 
-          <button
-            onClick={resetAllData}
-            className="w-full flex items-center justify-center gap-1.5 py-1.5 text-[10px] font-semibold text-charcoal-400 hover:text-champagne-600 rounded-lg transition-colors"
-            title="Reset semua data ke kondisi demo awal"
-          >
-            <RotateCcw className="w-3 h-3" />
-            Reset Demo Data
-          </button>
+          {import.meta.env.DEV && userRole === 'owner' && (
+            <button
+              onClick={resetAllData}
+              className="w-full flex items-center justify-center gap-1.5 py-1.5 text-[10px] font-semibold text-charcoal-400 hover:text-champagne-600 rounded-lg transition-colors"
+              title="Reset semua data ke kondisi demo awal (hanya mode pengembangan)"
+            >
+              <RotateCcw className="w-3 h-3" />
+              Reset Demo Data
+            </button>
+          )}
           <div className="text-center text-[9px] text-charcoal-300">PU Salon ERP v2.0</div>
         </div>
       </aside>

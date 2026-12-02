@@ -81,6 +81,7 @@ const Toast = ({ toast }) => {
   if (!toast) return null;
   const styles = {
     success: { wrap: 'bg-charcoal-900/95 border-emerald-400/30', icon: <CheckCircle2 className="w-5 h-5 text-emerald-400" /> },
+    warning: { wrap: 'bg-charcoal-900/95 border-amber-400/40', icon: <AlertCircle className="w-5 h-5 text-amber-400" /> },
     error: { wrap: 'bg-charcoal-900/95 border-rose-400/40', icon: <AlertCircle className="w-5 h-5 text-rose-400" /> },
     info: { wrap: 'bg-charcoal-900/95 border-blue-400/30', icon: <Info className="w-5 h-5 text-blue-400" /> },
   }[toast.type] || { wrap: 'bg-charcoal-900/95 border-white/10', icon: <Info className="w-5 h-5 text-white/70" /> };

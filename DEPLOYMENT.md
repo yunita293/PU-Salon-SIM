@@ -160,14 +160,24 @@ npx wrangler secret put AUTH_SECRET
 
 ---
 
-## 4. Terapkan migrasi database (disarankan)
+## 4. Terapkan migrasi database (wajib untuk auth)
 
 ```bash
 npm run db:migrate          # remote (database Cloudflare)
 npm run db:migrate:local    # untuk wrangler dev lokal
 ```
 
+Migrasi yang harus ada:
+
+| File | Isi |
+| --- | --- |
+| `0001_init.sql` | Tabel `app_state` & `audit_logs`. |
+| `0002_auth.sql` | Tabel `users` (password ter-hash PBKDF2-SHA256), `login_attempts`, dan kolom `app_state.version` untuk deteksi konflik. |
+
 Jika belum login: `npm run cf:login`.
+
+> Tanpa `0002_auth.sql`, worker tetap membuat tabel auth otomatis, tetapi
+> menjalankan migrasi lebih aman dan idempoten.
 
 ---
 
@@ -187,10 +197,14 @@ curl -i https://pu-salon-sim.pusalon.workers.dev/api/state
 
 Lalu buka website:
 
-1. Login `owner@pusalon.co.id` / `demo123`.
-2. Pastikan dashboard tampil dan data termuat.
-3. Tambah/ubah data, refresh, pastikan tersimpan (tersinkron ke D1).
-4. Cek header keamanan aktif:
+1. **Kunjungan pertama:** layar akan menampilkan **“Buat Akun Owner”**. Isi nama,
+   email, dan password (minimal 10 karakter, harus ada huruf + angka). Akun
+   pertama otomatis menjadi Owner.
+2. Setelah masuk, buka **Akun & Staf** untuk menambah akun Admin/Staf. Setiap
+   akun dibuat dengan password sendiri — tidak ada password demo.
+3. Pastikan dashboard tampil dan data termuat.
+4. Tambah/ubah data, refresh, pastikan tersimpan (tersinkron ke D1).
+5. Cek header keamanan aktif:
 
    ```bash
    curl -I https://pu-salon-sim.pusalon.workers.dev/
@@ -331,6 +345,11 @@ lokal (file `.dev.vars` sudah di-ignore).
 ## Catatan keamanan
 
 - `AUTH_SECRET` hanya di Cloudflare Secret / `.dev.vars`, tidak pernah di repo.
-- Akun demo (`owner/admin/staff@pusalon.co.id` / `demo123`) bersifat publik —
-  cocok untuk demo, **bukan** untuk data pelanggan nyata.
+- **Tidak ada akun demo.** Akun dibuat lewat layar setup pertama atau menu
+  **Akun & Staf** oleh Owner. Password disimpan sebagai hash PBKDF2-SHA256 +
+  salt di tabel `users` D1.
+- Mutasi state dicatat di `audit_logs`; staf menerima PII pelanggan tersamarkan
+  dan tidak bisa membaca `finances`.
+- Opsional: set `PBKDF2_ITERATIONS` (mis. `100000`) sebagai variable Worker jika
+  ingin menyesuaikan biaya hashing. Default `100000`.
 - Detail kontrol & batasan ada di [`SECURITY.md`](SECURITY.md).

@@ -4,3 +4,6 @@
 # AUTH_SECRET dipakai worker untuk menandatangani bearer token.
 # Di production set lewat: npx wrangler secret put AUTH_SECRET
 AUTH_SECRET=dev-only-ganti-dengan-nilai-acak-panjang
+
+# Opsional: jumlah iterasi PBKDF2-SHA256 (default 100000).
+# PBKDF2_ITERATIONS=100000

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useApp } from '../../context/AppContext';
+import { AccountManagement } from './AccountManagement';
 import {
   ShieldCheck,
   CheckCircle2,
@@ -226,6 +227,9 @@ export const UserManagementModule = () => {
           </button>
         </div>
       )}
+
+      {/* Akun & akses sistem — khusus Owner */}
+      {isOwner && <AccountManagement />}
 
       {/* Staff Profile Cards */}
       <div>
