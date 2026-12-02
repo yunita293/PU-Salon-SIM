@@ -104,9 +104,11 @@ Sistem Informasi Manajemen Enterprise Resource Planning (ERP) modern, responsif,
 ## 🛠️ Arsitektur Teknologi
 
 - **Frontend & Fullstack**: React 18, Vite 5, Tailwind CSS 3
+- **Backend/API**: Cloudflare Worker (endpoint `/api/*` + aset statis)
+- **Database**: Cloudflare D1 (sinkronisasi state, token bearer HMAC)
 - **Iconography**: Lucide React
 - **Palet Desain**: Warm Ivory (`#FAF8F5`), Champagne Beige/Gold (`#C5A880`, `#D4AF37`), Dark Charcoal (`#1C1B1F`), White
-- **Penyimpanan State**: Engine Relasional Reaktif dengan sinkronisasi `localStorage` (Persisten & Offline-First)
+- **Penyimpanan State**: Engine Relasional Reaktif — `localStorage` (offline-first) + sinkronisasi Cloudflare D1 saat login
 - **Bahasa & Lokalisasi**: 100% Bahasa Indonesia, Format Rupiah (`Rp`), Zona Waktu WIB
 
 ---
@@ -117,10 +119,23 @@ Sistem Informasi Manajemen Enterprise Resource Planning (ERP) modern, responsif,
 - **Sesi login** disimpan di `sessionStorage` dan berakhir otomatis setelah 30 menit tanpa aktivitas.
 - **Mode Privasi** aktif secara default: nomor HP, alamat, dan tanggal lahir pelanggan disamarkan. Hanya Owner/Admin yang dapat menampilkannya.
 - **Ekspor CSV** dilindungi dari formula injection.
-- **Security header** (CSP, HSTS, anti-frame, referrer policy) dikonfigurasi di `vercel.json`.
+- **Security header** (CSP, HSTS, anti-frame, referrer policy) dikonfigurasi di `vercel.json` dan `public/_headers` (untuk Cloudflare).
 - Jalankan `npm run security:check` sebelum commit untuk memindai potensi secret.
 
 Detail lengkap, batasan, dan checklist produksi ada di [SECURITY.md](SECURITY.md).
+
+---
+
+## ☁️ Deploy ke Cloudflare + Auto-Deploy GitHub
+
+Panduan lengkap (D1, secret `AUTH_SECRET`, Workers Builds, verifikasi, troubleshooting)
+ada di **[DEPLOYMENT.md](DEPLOYMENT.md)**.
+
+Ringkas:
+1. Buat database D1 `pu-salon-db`, salin `database_id` ke `wrangler.jsonc`.
+2. Hubungkan repo GitHub ke **Cloudflare Workers Builds** (build: `npm run build`, deploy: `npx wrangler deploy`).
+3. Set secret `AUTH_SECRET` di Worker.
+4. `git push` ke `main` → website otomatis di-build & di-deploy.
 
 ---
 

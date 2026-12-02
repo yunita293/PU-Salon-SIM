@@ -1,0 +1,6 @@
+# Contoh secret lokal untuk `wrangler dev` (worker).
+# Salin menjadi `.dev.vars` (jangan commit). Nilai di sini HANYA untuk lokal.
+#
+# AUTH_SECRET dipakai worker untuk menandatangani bearer token.
+# Di production set lewat: npx wrangler secret put AUTH_SECRET
+AUTH_SECRET=dev-only-ganti-dengan-nilai-acak-panjang

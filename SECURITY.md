@@ -37,9 +37,12 @@ Dokumen ini menjelaskan kontrol keamanan yang diterapkan pada **PU Salon & Barbe
 - Ekspor CSV (Keuangan & SCM) menetralkan **formula injection** (`=`, `+`, `-`, `@`) agar tidak dieksekusi saat dibuka di Excel/Google Sheets.
 - Tautan eksternal memakai `rel="noopener noreferrer"`.
 
-### 2.4 Header keamanan (Vercel)
+### 2.4 Header keamanan (Vercel & Cloudflare)
 
-`vercel.json` mengirim header berikut untuk semua rute:
+- **Cloudflare:** `public/_headers` (disalin Vite ke `dist/_headers`) mengirim header untuk semua aset statis.
+- **Vercel:** `vercel.json` mengirim header yang sama untuk deployment Vercel.
+
+Header yang dikirim:
 
 - `Content-Security-Policy` (script hanya dari origin sendiri, frame dilarang, object dilarang).
 - `Strict-Transport-Security`, `X-Content-Type-Options`, `X-Frame-Options: DENY`.
