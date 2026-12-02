@@ -128,7 +128,9 @@ Detail lengkap, batasan, dan checklist produksi ada di [SECURITY.md](SECURITY.md
 
 ## ☁️ Deploy ke Cloudflare + Auto-Deploy GitHub
 
-Panduan lengkap (D1, secret `AUTH_SECRET`, Workers Builds / GitHub Actions, verifikasi, troubleshooting)
+**Website live:** https://pu-salon-sim.pusalon.workers.dev
+
+Panduan lengkap (D1, secret `AUTH_SECRET`, GitHub Actions, domain kustom, verifikasi, troubleshooting)
 ada di **[DEPLOYMENT.md](DEPLOYMENT.md)**.
 
 Ringkas:

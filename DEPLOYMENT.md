@@ -173,15 +173,15 @@ Jika belum login: `npm run cf:login`.
 
 ## 5. Verifikasi
 
-Ganti `<subdomain>` dengan subdomain workers.dev Anda.
+Contoh di bawah memakai subdomain workers.dev akun ini (`pusalon`).
 
 ```bash
 # 1) Health check — publik
-curl https://pu-salon-sim.<subdomain>.workers.dev/api/health
+curl https://pu-salon-sim.pusalon.workers.dev/api/health
 # => {"ok":true,"database":"pu-salon-db","keysCount":0}
 
 # 2) Tanpa token harus 401
-curl -i https://pu-salon-sim.<subdomain>.workers.dev/api/state
+curl -i https://pu-salon-sim.pusalon.workers.dev/api/state
 # => HTTP/1.1 401 Unauthorized
 ```
 
@@ -193,7 +193,7 @@ Lalu buka website:
 4. Cek header keamanan aktif:
 
    ```bash
-   curl -I https://pu-salon-sim.<subdomain>.workers.dev/
+   curl -I https://pu-salon-sim.pusalon.workers.dev/
    # Content-Security-Policy, Strict-Transport-Security, X-Frame-Options: DENY, ...
    ```
 
@@ -273,7 +273,7 @@ Yang harus benar:
 - Header keamanan tetap ada (`Content-Security-Policy`, `HSTS`, `X-Frame-Options`)
 - Login demo berjalan dan data tersinkron ke D1 yang sama
 
-> Setelah domain aktif, `pu-salon-sim.<subdomain>.workers.dev` tetap bisa
+> Setelah domain aktif, `pu-salon-sim.pusalon.workers.dev` tetap bisa
 > dipakai sebagai alamat cadangan. Session login memakai `sessionStorage`
 > per-origin, jadi user perlu login ulang di domain baru.
 
