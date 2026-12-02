@@ -128,12 +128,14 @@ Detail lengkap, batasan, dan checklist produksi ada di [SECURITY.md](SECURITY.md
 
 ## ☁️ Deploy ke Cloudflare + Auto-Deploy GitHub
 
-Panduan lengkap (D1, secret `AUTH_SECRET`, Workers Builds, verifikasi, troubleshooting)
+Panduan lengkap (D1, secret `AUTH_SECRET`, Workers Builds / GitHub Actions, verifikasi, troubleshooting)
 ada di **[DEPLOYMENT.md](DEPLOYMENT.md)**.
 
 Ringkas:
 1. Buat database D1 `pu-salon-db`, salin `database_id` ke `wrangler.jsonc`.
-2. Hubungkan repo GitHub ke **Cloudflare Workers Builds** (build: `npm run build`, deploy: `npx wrangler deploy`).
+2. Pilih salah satu auto-deploy:
+   - **Cloudflare Workers Builds** — hubungkan repo di dashboard (build: `npm run build`, deploy: `npx wrangler deploy`).
+   - **GitHub Actions** — workflow `.github/workflows/deploy.yml`; cukup tambahkan secret `CLOUDFLARE_API_TOKEN`.
 3. Set secret `AUTH_SECRET` di Worker.
 4. `git push` ke `main` → website otomatis di-build & di-deploy.
 

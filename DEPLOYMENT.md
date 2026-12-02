@@ -82,6 +82,48 @@ deployment (opsional, aktifkan di pengaturan build).
 
 ---
 
+## 2B. Alternatif: GitHub Actions (auto-deploy tanpa Connect to Git)
+
+Gunakan jalur ini jika Anda tidak ingin menghubungkan repo lewat dashboard
+Cloudflare. Workflow sudah tersedia di `.github/workflows/deploy.yml` dan berjalan
+setiap push ke `main` (atau manual).
+
+**Sekali saja — buat API token Cloudflare:**
+
+1. **Cloudflare Dashboard → My Profile → API Tokens → Create Token**.
+2. Pilih **Create Custom Token**.
+3. Permissions:
+   - **Account → Workers Scripts → Edit** (wajib, untuk deploy)
+   - **Account → D1 → Edit** (untuk binding/migrasi database)
+   - *(opsional)* **Account → Account Settings → Read**
+   - *(opsional)* **Zone → Workers Routes → Edit** jika memakai domain sendiri
+4. **Account Resources:** pilih akun Anda.
+5. **Create token**, lalu salin nilainya (hanya ditampilkan sekali).
+
+**Sekali saja — simpan sebagai secret GitHub:**
+
+1. Buka fork Anda: `https://github.com/yunita293/PU-Salon-SIM`.
+2. **Settings → Secrets and variables → Actions → New repository secret**.
+3. Name: `CLOUDFLARE_API_TOKEN`, Value: token dari langkah di atas.
+4. *(opsional, jika punya >1 akun Cloudflare)* tambahkan secret
+   `CLOUDFLARE_ACCOUNT_ID` dengan Account ID Anda.
+
+**Jalankan:**
+
+- Push ke `main` → workflow **Deploy ke Cloudflare** otomatis:
+  `npm ci` → `npm run build` (termasuk security check) → `wrangler deploy`.
+- Atau manual: **Actions → Deploy ke Cloudflare → Run workflow**.
+- Jika fork baru menonaktifkan Actions, buka tab **Actions** dan klik
+  **I understand my workflows, go ahead and enable them**.
+
+> Pada push pertama sebelum secret diset, workflow **tidak gagal**; ia menampilkan
+> peringatan dan melewati deploy. Setelah secret ditambahkan, jalankan ulang
+> workflow (atau push commit baru) untuk deploy.
+>
+> Secret `AUTH_SECRET` tetap tersimpan di Worker dan tidak terpengaruh deploy.
+
+---
+
 ## 3. Set secret `AUTH_SECRET` (WAJIB)
 
 Worker menandatangani token login dengan `AUTH_SECRET`. **Tanpa secret ini,
