@@ -22,7 +22,7 @@ const fieldClass =
   'w-full px-3.5 py-2.5 rounded-xl bg-ivory-50 border border-ivory-300 text-xs text-charcoal-800 placeholder:text-charcoal-300 focus:outline-none focus:ring-4 focus:ring-champagne-200/60 focus:border-champagne-300 transition';
 
 export const AccountManagement = () => {
-  const { apiFetch, showToast, currentUser } = useApp();
+  const { apiFetch, showToast, currentUser, refreshSession } = useApp();
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -31,6 +31,8 @@ export const AccountManagement = () => {
   const [saving, setSaving] = useState(false);
   const [resetFor, setResetFor] = useState(null);
   const [resetPassword, setResetPassword] = useState('');
+  const [editEmailFor, setEditEmailFor] = useState(null);
+  const [emailDraft, setEmailDraft] = useState('');
 
   const loadUsers = useCallback(async () => {
     setLoading(true);
@@ -115,6 +117,43 @@ export const AccountManagement = () => {
       setResetPassword('');
     } catch {
       showToast('error', 'Gagal Reset Password', 'Tidak dapat menghubungi server.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const updateUserEmail = async (user) => {
+    const nextEmail = emailDraft.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextEmail)) {
+      showToast('error', 'Email Tidak Valid', 'Masukkan alamat email yang benar.');
+      return;
+    }
+    if (nextEmail === String(user.email || '').toLowerCase()) {
+      setEditEmailFor(null);
+      setEmailDraft('');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const res = await apiFetch(`/api/users/${encodeURIComponent(user.id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ email: nextEmail })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ok) {
+        showToast('error', 'Gagal Mengubah Email', data?.error || 'Coba lagi.');
+        return;
+      }
+      if (user.id === currentUser?.id) {
+        await refreshSession();
+      }
+      showToast('success', 'Email Diperbarui', `Email login ${user.name} kini ${nextEmail}.`);
+      setEditEmailFor(null);
+      setEmailDraft('');
+      loadUsers();
+    } catch {
+      showToast('error', 'Gagal Mengubah Email', 'Tidak dapat menghubungi server.');
     } finally {
       setSaving(false);
     }
@@ -242,6 +281,16 @@ export const AccountManagement = () => {
 
                   <button
                     onClick={() => {
+                      setEditEmailFor(editEmailFor === user.id ? null : user.id);
+                      setEmailDraft(user.email || '');
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-white border border-ivory-300 text-[11px] font-semibold text-charcoal-700 hover:bg-ivory-50 inline-flex items-center gap-1.5"
+                  >
+                    <Mail className="w-3 h-3" /> Ubah Email
+                  </button>
+
+                  <button
+                    onClick={() => {
                       setResetFor(resetFor === user.id ? null : user.id);
                       setResetPassword('');
                     }}
@@ -285,6 +334,25 @@ export const AccountManagement = () => {
                       className="btn-brand text-[11px] disabled:opacity-60"
                     >
                       Simpan
+                    </button>
+                  </div>
+                )}
+
+                {editEmailFor === user.id && (
+                  <div className="w-full lg:w-auto flex flex-col sm:flex-row gap-2 pt-2 lg:pt-0">
+                    <input
+                      type="email"
+                      value={emailDraft}
+                      onChange={(e) => setEmailDraft(e.target.value)}
+                      placeholder="Email login baru"
+                      className={`${fieldClass} lg:w-64`}
+                    />
+                    <button
+                      onClick={() => updateUserEmail(user)}
+                      disabled={saving}
+                      className="btn-brand text-[11px] disabled:opacity-60"
+                    >
+                      Simpan Email
                     </button>
                   </div>
                 )}

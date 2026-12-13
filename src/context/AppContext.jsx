@@ -105,6 +105,20 @@ export const AppProvider = ({ children }) => {
   // Active receipt modal
   const [activeReceipt, setActiveReceipt] = useState(null);
 
+  // Google Sheets sync config (disimpan lokal di perangkat)
+  const [sheetsConfig, setSheetsConfig] = useState(() => loadState('sheets_config', {
+    sheetUrl: '',
+    webhookUrl: '',
+    autoSync: true,
+    lastSyncedAt: null
+  }));
+  const [sheetsSyncing, setSheetsSyncing] = useState(false);
+
+  // Payroll & Shift Kasir state (disimpan lokal di perangkat)
+  const [payrollRecords, setPayrollRecords] = useState(() => loadState('payroll_records', []));
+  const [currentShift, setCurrentShift] = useState(() => loadState('current_shift', null));
+  const [shiftRecords, setShiftRecords] = useState(() => loadState('shift_records', []));
+
   // Cloudflare D1 sync state
   const [dbStatus, setDbStatus] = useState('offline'); // 'connecting' | 'connected' | 'offline'
   const dbHydratedRef = useRef(false);
@@ -338,6 +352,10 @@ export const AppProvider = ({ children }) => {
   }, []);
 
   // Sync to localStorage (offline-first) & Cloudflare D1 (saat terautentikasi)
+  useEffect(() => { localStorage.setItem('pu_salon_sheets_config', JSON.stringify(sheetsConfig)); }, [sheetsConfig]);
+  useEffect(() => { localStorage.setItem('pu_salon_payroll_records', JSON.stringify(payrollRecords)); }, [payrollRecords]);
+  useEffect(() => { localStorage.setItem('pu_salon_current_shift', JSON.stringify(currentShift)); }, [currentShift]);
+  useEffect(() => { localStorage.setItem('pu_salon_shift_records', JSON.stringify(shiftRecords)); }, [shiftRecords]);
   useEffect(() => { localStorage.setItem('pu_salon_staff', JSON.stringify(staff)); syncKeyToD1('staff', staff); }, [staff]);
   useEffect(() => { localStorage.setItem('pu_salon_services', JSON.stringify(services)); syncKeyToD1('services', services); }, [services]);
   useEffect(() => { localStorage.setItem('pu_salon_products', JSON.stringify(products)); syncKeyToD1('products', products); }, [products]);
@@ -492,6 +510,24 @@ export const AppProvider = ({ children }) => {
       return { success: true, reLogin: true };
     } catch {
       return { success: false, message: 'Tidak dapat menghubungi server.' };
+    }
+  };
+
+  // Sinkronkan identitas sesi (mis. setelah Owner mengubah emailnya sendiri).
+  const refreshSession = async () => {
+    try {
+      const res = await fetch('/api/auth/me', { headers: authHeaders(), cache: 'no-store' });
+      if (!res.ok) return null;
+      const data = await res.json().catch(() => ({}));
+      if (!data?.user) return null;
+      setCurrentUser((prev) => prev
+        ? { ...prev, name: data.user.name, email: data.user.email, role: data.user.role }
+        : prev
+      );
+      setUserRole(data.user.role);
+      return data.user;
+    } catch {
+      return null;
     }
   };
 
@@ -683,6 +719,86 @@ export const AppProvider = ({ children }) => {
       return { ...s, ...updates, commissionRate: nextCommission };
     }));
     showToast('success', 'Profil Staf Diperbarui', `Data ${updates.name || 'staf'} berhasil disimpan.`);
+  };
+
+  const addStaff = (staffData) => {
+    if (userRole !== 'owner') {
+      showToast('error', 'Akses Ditolak', 'Hanya Owner yang dapat menambah staf baru.');
+      return { success: false };
+    }
+    const name = String(staffData.name || '').trim();
+    if (!name) {
+      showToast('error', 'Data Belum Lengkap', 'Nama staf wajib diisi.');
+      return { success: false };
+    }
+    const newMember = {
+      id: `stf-${Date.now()}`,
+      name,
+      role: String(staffData.role || 'Stylist / Barber').trim(),
+      specialty: String(staffData.specialty || 'Haircut & Styling').trim(),
+      phone: String(staffData.phone || '').trim(),
+      email: String(staffData.email || '').trim(),
+      avatar: String(staffData.avatar || '').trim(),
+      status: staffData.status || 'available',
+      commissionRate: Math.min(1, Math.max(0, Number(staffData.commissionRate) || 0.12)),
+      todayServed: 0,
+      rating: 5.0
+    };
+    setStaff(prev => [...prev, newMember]);
+    showToast('success', 'Staf Ditambahkan', `${name} telah terdaftar sebagai staf aktif.`);
+    return { success: true, staff: newMember };
+  };
+
+  // Owner / Admin: tambah, ubah, hapus layanan salon asli (terhubung ke Booking & POS)
+  const addService = (svcData) => {
+    if (userRole !== 'owner' && userRole !== 'admin') {
+      showToast('error', 'Akses Ditolak', 'Hanya Owner atau Admin yang dapat menambah layanan.');
+      return { success: false };
+    }
+    const name = String(svcData.name || '').trim();
+    const price = Math.max(0, Number(svcData.price) || 0);
+    if (!name || price <= 0) {
+      showToast('error', 'Data Layanan Tidak Valid', 'Nama layanan dan harga wajib diisi.');
+      return { success: false };
+    }
+    const newService = {
+      id: `srv-${Date.now()}`,
+      code: String(svcData.code || `SRV-${String(services.length + 1).padStart(2, '0')}`).trim().toUpperCase(),
+      name,
+      category: String(svcData.category || 'Treatment').trim(),
+      price,
+      duration: Math.max(15, Number(svcData.duration) || 45),
+      description: String(svcData.description || '').trim(),
+      materials: Array.isArray(svcData.materials) ? svcData.materials : []
+    };
+    setServices(prev => [newService, ...prev]);
+    showToast('success', 'Layanan Ditambahkan', `${name} kini tersedia di Price List, Booking, dan Kasir POS.`);
+    return { success: true, service: newService };
+  };
+
+  const updateService = (serviceId, updates) => {
+    if (userRole !== 'owner' && userRole !== 'admin') {
+      showToast('error', 'Akses Ditolak', 'Hanya Owner atau Admin yang dapat mengubah layanan.');
+      return { success: false };
+    }
+    setServices(prev => prev.map(s => (s.id === serviceId ? {
+      ...s,
+      ...updates,
+      price: updates.price !== undefined ? Math.max(0, Number(updates.price) || 0) : s.price,
+      duration: updates.duration !== undefined ? Math.max(15, Number(updates.duration) || 45) : s.duration
+    } : s)));
+    showToast('success', 'Layanan Diperbarui', 'Perubahan layanan berhasil disimpan.');
+    return { success: true };
+  };
+
+  const deleteService = (serviceId) => {
+    if (userRole !== 'owner') {
+      showToast('error', 'Akses Ditolak', 'Hanya Owner yang dapat menghapus layanan.');
+      return { success: false };
+    }
+    setServices(prev => prev.filter(s => s.id !== serviceId));
+    showToast('info', 'Layanan Dihapus', 'Layanan telah dihapus dari daftar.');
+    return { success: true };
   };
 
   // Owner: tambah produk katalog (ritel perawatan rumah / bahan salon) + stok awal
@@ -1086,7 +1202,7 @@ export const AppProvider = ({ children }) => {
 
     // 4. Update Customer History, Loyalty Points & Auto Tier in CRM
     if (customerId) {
-      setCustomers(prev => prev.map(c => {
+      const nextCustomers = customers.map(c => {
         if (c.id !== customerId) return c;
         const nextSpent = (c.totalSpent || 0) + total;
         const currentTier = c.tier || 'Standard';
@@ -1100,7 +1216,11 @@ export const AppProvider = ({ children }) => {
           lastTransactionId: newTransaction.id,
           lastInvoiceNo: invoiceNo
         };
-      }));
+      });
+      setCustomers(nextCustomers);
+      if (sheetsConfig?.autoSync && sheetsConfig?.webhookUrl) {
+        syncCustomersToSheets(nextCustomers, { silent: true });
+      }
     }
 
     // 5. If linked to an appointment, mark it as completed
@@ -1614,7 +1734,78 @@ export const AppProvider = ({ children }) => {
     showToast('success', 'Jurnal Ditambahkan', `${record.type === 'income' ? 'Pemasukan' : 'Pengeluaran'} senilai Rp ${Number(record.amount).toLocaleString('id-ID')} telah dicatat.`);
   };
 
-  // 7. Customer CRUD & Birthday Promos
+  // 7. Customer CRUD, Birthday Promos & Google Sheets Sync
+  const updateSheetsConfig = (updates) => {
+    setSheetsConfig(prev => ({ ...prev, ...updates }));
+  };
+
+  const syncCustomersToSheets = async (customersList = null, { silent = false } = {}) => {
+    if (!canRevealPII) {
+      if (!silent) {
+        showToast('error', 'Akses Ditolak', 'Hanya Owner atau Admin yang dapat menyinkronkan data pelanggan.');
+      }
+      return { success: false };
+    }
+
+    const webhookUrl = String(sheetsConfig?.webhookUrl || '').trim();
+    if (!webhookUrl) {
+      if (!silent) {
+        showToast('error', 'URL Apps Script Kosong', 'Silakan masukkan URL Web App Google Apps Script terlebih dahulu.');
+      }
+      return { success: false };
+    }
+
+    if (!/^https:\/\/script\.google(?:usercontent)?\.com\//.test(webhookUrl)) {
+      if (!silent) {
+        showToast('error', 'URL Tidak Valid', 'URL Web App harus diawali https://script.google.com/ atau https://script.googleusercontent.com/.');
+      }
+      return { success: false };
+    }
+
+    const sourceList = Array.isArray(customersList) ? customersList : customers;
+    const payload = sourceList.map(c => ({
+      id: c.id,
+      name: c.name || '',
+      phone: c.phone || '',
+      address: c.address || '',
+      birthday: c.birthday || '',
+      tier: c.tier || 'Standard',
+      visitCount: Number(c.visitCount) || 0,
+      totalSpent: Number(c.totalSpent) || 0,
+      loyaltyPoints: getCustomerPoints(c),
+      lastVisit: c.lastVisit || '',
+      notes: c.notes || ''
+    }));
+
+    setSheetsSyncing(true);
+    try {
+      await fetch(webhookUrl, {
+        method: 'POST',
+        mode: 'no-cors',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'sync_customers',
+          salonName: SALON_PROFILE.name,
+          syncedAt: new Date().toISOString(),
+          customers: payload
+        })
+      });
+      const syncedAt = new Date().toISOString();
+      setSheetsConfig(prev => ({ ...prev, lastSyncedAt: syncedAt }));
+      if (!silent) {
+        showToast('success', 'Tersinkron ke Google Sheets', `${payload.length} data pelanggan dikirim ke spreadsheet.`);
+      }
+      return { success: true, syncedAt };
+    } catch (err) {
+      if (!silent) {
+        showToast('error', 'Gagal Sinkronisasi', 'Pastikan koneksi internet aktif dan URL Web App Google Apps Script sudah benar.');
+      }
+      return { success: false, error: err?.message };
+    } finally {
+      setSheetsSyncing(false);
+    }
+  };
+
   const addCustomer = (customerData) => {
     const newCust = {
       ...customerData,
@@ -1627,14 +1818,22 @@ export const AppProvider = ({ children }) => {
       lastTransactionId: null,
       lastInvoiceNo: null
     };
-    setCustomers(prev => [newCust, ...prev]);
+    const nextCustomers = [newCust, ...customers];
+    setCustomers(nextCustomers);
     showToast('success', 'Pelanggan Baru', `Data ${newCust.name} berhasil disimpan.`);
+    if (sheetsConfig?.autoSync && sheetsConfig?.webhookUrl) {
+      syncCustomersToSheets(nextCustomers, { silent: true });
+    }
     return newCust;
   };
 
   const updateCustomer = (id, updatedData) => {
-    setCustomers(prev => prev.map(c => c.id === id ? { ...c, ...updatedData } : c));
+    const nextCustomers = customers.map(c => c.id === id ? { ...c, ...updatedData } : c);
+    setCustomers(nextCustomers);
     showToast('info', 'Data Pelanggan Diperbarui', 'Perubahan berhasil disimpan.');
+    if (sheetsConfig?.autoSync && sheetsConfig?.webhookUrl) {
+      syncCustomersToSheets(nextCustomers, { silent: true });
+    }
   };
 
   // Helper: check if a customer has birthday today or this month
@@ -1652,6 +1851,116 @@ export const AppProvider = ({ children }) => {
     return { isToday, isThisMonth };
   };
 
+  // 8. HR Payroll & Commission Settlement (Owner only)
+  const processPayrollPayment = ({
+    staffId,
+    staffName,
+    periodMonth,
+    baseSalary = 0,
+    commissionAmount = 0,
+    bonusAmount = 0,
+    deductionAmount = 0,
+    notes = ''
+  }) => {
+    if (userRole !== 'owner') {
+      showToast('error', 'Akses Ditolak', 'Hanya Owner yang dapat memproses pembayaran gaji & komisi.');
+      return { success: false };
+    }
+    const base = Math.max(0, Number(baseSalary) || 0);
+    const comm = Math.max(0, Number(commissionAmount) || 0);
+    const bonus = Math.max(0, Number(bonusAmount) || 0);
+    const ded = Math.max(0, Number(deductionAmount) || 0);
+    const totalPaid = Math.max(0, base + comm + bonus - ded);
+    const today = new Date().toISOString().slice(0, 10);
+
+    const record = {
+      id: `pay-${Date.now()}`,
+      staffId,
+      staffName,
+      periodMonth,
+      baseSalary: base,
+      commissionAmount: comm,
+      bonusAmount: bonus,
+      deductionAmount: ded,
+      totalPaid,
+      paidAt: new Date().toISOString(),
+      paidDate: today,
+      notes: notes || `Gaji & komisi periode ${periodMonth}`
+    };
+
+    setPayrollRecords(prev => [record, ...prev]);
+
+    if (totalPaid > 0) {
+      setFinancialRecords(prev => [{
+        id: `fin-${Date.now()}`,
+        type: 'expense',
+        category: 'Gaji & Komisi Staf',
+        description: `Pembayaran Gaji & Komisi ${staffName} (${periodMonth})`,
+        amount: totalPaid,
+        date: today,
+        paymentMethod: 'Transfer Bank',
+        referenceId: record.id
+      }, ...prev]);
+    }
+
+    showToast('success', 'Gaji & Komisi Dibayar', `Pembayaran untuk ${staffName} (Rp ${totalPaid.toLocaleString('id-ID')}) tercatat di Keuangan.`);
+    return { success: true, record };
+  };
+
+  // 9. Cashier Shift & Cash Drawer Closing
+  const openCashierShift = ({ openingCash = 0, notes = '' }) => {
+    if (currentShift) {
+      showToast('error', 'Shift Masih Aktif', 'Tutup shift yang sedang berjalan terlebih dahulu.');
+      return { success: false };
+    }
+    const shift = {
+      id: `shf-${Date.now()}`,
+      openedAt: new Date().toISOString(),
+      openedBy: currentUser?.name || 'Kasir',
+      openingCash: Math.max(0, Number(openingCash) || 0),
+      notes: notes || ''
+    };
+    setCurrentShift(shift);
+    showToast('success', 'Shift Kasir Dibuka', `Modal awal laci Rp ${shift.openingCash.toLocaleString('id-ID')} dicatat.`);
+    return { success: true, shift };
+  };
+
+  const closeCashierShift = ({ actualCash = 0, notes = '' }) => {
+    if (!currentShift) return { success: false };
+    const openedTime = new Date(currentShift.openedAt).getTime();
+    const shiftTrx = transactions.filter(t => new Date(t.date).getTime() >= openedTime);
+    const cashSales = shiftTrx.filter(t => t.paymentMethod === 'cash').reduce((s, t) => s + (Number(t.total) || 0), 0);
+    const qrisSales = shiftTrx.filter(t => t.paymentMethod === 'qris').reduce((s, t) => s + (Number(t.total) || 0), 0);
+    const expectedCash = currentShift.openingCash + cashSales;
+    const actual = Math.max(0, Number(actualCash) || 0);
+    const variance = actual - expectedCash;
+
+    const closed = {
+      ...currentShift,
+      closedAt: new Date().toISOString(),
+      closedBy: currentUser?.name || 'Kasir',
+      trxCount: shiftTrx.length,
+      cashSales,
+      qrisSales,
+      totalSales: cashSales + qrisSales,
+      expectedCash,
+      actualCash: actual,
+      variance,
+      closingNotes: notes || ''
+    };
+
+    setShiftRecords(prev => [closed, ...prev]);
+    setCurrentShift(null);
+    showToast(
+      variance === 0 ? 'success' : 'info',
+      'Shift Kasir Ditutup',
+      variance === 0
+        ? 'Kas laci sesuai (Pas Rp 0 selisih).'
+        : `Selisih kas tercatat: ${variance > 0 ? '+' : ''}Rp ${variance.toLocaleString('id-ID')}.`
+    );
+    return { success: true, closed };
+  };
+
   return (
     <AppContext.Provider
       value={{
@@ -1659,8 +1968,12 @@ export const AppProvider = ({ children }) => {
         staff,
         setStaff,
         updateStaff,
+        addStaff,
         services,
         setServices,
+        addService,
+        updateService,
+        deleteService,
         products,
         setProducts,
         addProduct,
@@ -1699,6 +2012,7 @@ export const AppProvider = ({ children }) => {
         refreshAuthStatus,
         setupOwner,
         changePassword,
+        refreshSession,
         apiFetch,
         login,
         logout,
@@ -1734,7 +2048,17 @@ export const AppProvider = ({ children }) => {
         addFinancialRecord,
         addCustomer,
         updateCustomer,
-        getCustomerBirthdayStatus
+        getCustomerBirthdayStatus,
+        sheetsConfig,
+        updateSheetsConfig,
+        sheetsSyncing,
+        syncCustomersToSheets,
+        payrollRecords,
+        processPayrollPayment,
+        currentShift,
+        shiftRecords,
+        openCashierShift,
+        closeCashierShift
       }}
     >
       {children}

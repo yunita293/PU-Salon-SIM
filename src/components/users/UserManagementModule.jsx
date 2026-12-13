@@ -13,7 +13,9 @@ import {
   Image as ImageIcon,
   Lock,
   Trash2,
-  Camera
+  Camera,
+  Plus,
+  X
 } from 'lucide-react';
 
 const initialsOf = (name = '') =>
@@ -54,6 +56,7 @@ export const UserManagementModule = () => {
     staff,
     setStaff,
     updateStaff,
+    addStaff,
     ownerProfile,
     updateOwnerProfile,
     userRole,
@@ -83,6 +86,29 @@ export const UserManagementModule = () => {
     email: '',
     avatar: ''
   });
+
+  // Add New Staff Modal State
+  const [isAddStaffModalOpen, setIsAddStaffModalOpen] = useState(false);
+  const [newStaffForm, setNewStaffForm] = useState({
+    name: '',
+    role: 'Stylist / Barber',
+    specialty: '',
+    phone: '',
+    email: '',
+    commissionRate: 12
+  });
+
+  const handleAddStaffSubmit = (e) => {
+    e.preventDefault();
+    const res = addStaff({
+      ...newStaffForm,
+      commissionRate: (Number(newStaffForm.commissionRate) || 12) / 100
+    });
+    if (res?.success) {
+      setIsAddStaffModalOpen(false);
+      setNewStaffForm({ name: '', role: 'Stylist / Barber', specialty: '', phone: '', email: '', commissionRate: 12 });
+    }
+  };
 
   const openOwnerModal = () => {
     if (!isOwner) {
@@ -240,13 +266,23 @@ export const UserManagementModule = () => {
               Owner dapat mengubah nama, foto profil, kontak, spesialisasi, komisi, dan status kehadiran.
             </p>
           </div>
-          <span className={`px-3 py-1.5 rounded-full text-[10px] font-bold border w-fit ${
-            isOwner
-              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-              : 'bg-amber-50 text-amber-700 border-amber-200'
-          }`}>
-            {isOwner ? 'Owner • Dapat Mengedit' : 'Mode Lihat • Khusus Owner'}
-          </span>
+          <div className="flex items-center gap-2 flex-wrap">
+            {isOwner && (
+              <button
+                onClick={() => setIsAddStaffModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-champagne-500 hover:bg-champagne-400 text-charcoal-900 text-xs font-bold shadow-gold transition-colors"
+              >
+                <Plus className="w-4 h-4" /> Tambah Staf
+              </button>
+            )}
+            <span className={`px-3 py-1.5 rounded-full text-[10px] font-bold border w-fit ${
+              isOwner
+                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                : 'bg-amber-50 text-amber-700 border-amber-200'
+            }`}>
+              {isOwner ? 'Owner • Dapat Mengedit' : 'Mode Lihat • Khusus Owner'}
+            </span>
+          </div>
         </div>
 
         {!isOwner && (
@@ -605,7 +641,7 @@ export const UserManagementModule = () => {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-champagne-500 hover:bg-champagne-400 text-charcoal-900 font-bold rounded-xl shadow-gold"
+                  className="px-5 py-2 bg-champagne-600 hover:bg-champagne-500 text-white font-bold rounded-xl shadow-glow-pink"
                 >
                   Simpan Perubahan
                 </button>
@@ -710,7 +746,7 @@ export const UserManagementModule = () => {
                 <div>
                   <label className="block font-bold text-charcoal-700 mb-1 flex items-center gap-1">
                     <Mail className="w-3.5 h-3.5 text-champagne-600" />
-                    <span>Email</span>
+                    <span>Email Profil (tampilan)</span>
                   </label>
                   <input
                     type="email"
@@ -724,7 +760,7 @@ export const UserManagementModule = () => {
 
               <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-[10px] text-emerald-800 flex items-start gap-1.5">
                 <ShieldCheck className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                <span>Perubahan langsung memperbarui identitas akun Owner di seluruh sistem.</span>
+                <span>Kolom ini hanya mengubah profil tampilan. Email login &amp; password diubah dari panel <b>Akun &amp; Akses Sistem</b> di atas.</span>
               </div>
 
               <div className="flex justify-end gap-2 pt-3 border-t border-ivory-200">
@@ -740,6 +776,101 @@ export const UserManagementModule = () => {
                   className="px-5 py-2 bg-champagne-500 hover:bg-champagne-400 text-charcoal-900 font-bold rounded-xl shadow-gold"
                 >
                   Simpan Profil
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* Modal Tambah Staf Baru */}
+      {isAddStaffModalOpen && createPortal(
+        <div className="fixed inset-0 bg-charcoal-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-ivory-200 space-y-4">
+            <div className="flex items-center justify-between border-b border-ivory-200 pb-3">
+              <div>
+                <h3 className="font-serif font-bold text-lg text-charcoal-900">Tambah Staf / Stylist Baru</h3>
+                <p className="text-xs text-charcoal-500">Data staf langsung aktif di Booking, Kasir POS, dan Komisi.</p>
+              </div>
+              <button onClick={() => setIsAddStaffModalOpen(false)} className="p-1.5 rounded-xl text-charcoal-400 hover:bg-ivory-100">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleAddStaffSubmit} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-bold text-charcoal-700 mb-1">Nama Lengkap *</label>
+                <input
+                  type="text"
+                  value={newStaffForm.name}
+                  onChange={(e) => setNewStaffForm(p => ({ ...p, name: e.target.value }))}
+                  placeholder="Contoh: Andi Wijaya"
+                  className="w-full px-3 py-2 bg-ivory-100 border border-ivory-300 rounded-xl"
+                  required
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-charcoal-700 mb-1">Jabatan / Role</label>
+                  <input
+                    type="text"
+                    value={newStaffForm.role}
+                    onChange={(e) => setNewStaffForm(p => ({ ...p, role: e.target.value }))}
+                    placeholder="Senior Barber"
+                    className="w-full px-3 py-2 bg-ivory-100 border border-ivory-300 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-charcoal-700 mb-1">Komisi (%)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    value={newStaffForm.commissionRate}
+                    onChange={(e) => setNewStaffForm(p => ({ ...p, commissionRate: e.target.value }))}
+                    className="w-full px-3 py-2 bg-ivory-100 border border-ivory-300 rounded-xl"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-charcoal-700 mb-1">No. HP / WA</label>
+                  <input
+                    type="text"
+                    value={newStaffForm.phone}
+                    onChange={(e) => setNewStaffForm(p => ({ ...p, phone: e.target.value }))}
+                    placeholder="0812-xxxx-xxxx"
+                    className="w-full px-3 py-2 bg-ivory-100 border border-ivory-300 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-charcoal-700 mb-1">Email</label>
+                  <input
+                    type="email"
+                    value={newStaffForm.email}
+                    onChange={(e) => setNewStaffForm(p => ({ ...p, email: e.target.value }))}
+                    placeholder="staf@pusalon.co.id"
+                    className="w-full px-3 py-2 bg-ivory-100 border border-ivory-300 rounded-xl"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block font-bold text-charcoal-700 mb-1">Spesialisasi</label>
+                <input
+                  type="text"
+                  value={newStaffForm.specialty}
+                  onChange={(e) => setNewStaffForm(p => ({ ...p, specialty: e.target.value }))}
+                  placeholder="Fade, Coloring, Hair Spa"
+                  className="w-full px-3 py-2 bg-ivory-100 border border-ivory-300 rounded-xl"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-3 border-t border-ivory-200">
+                <button type="button" onClick={() => setIsAddStaffModalOpen(false)} className="px-4 py-2 font-semibold text-charcoal-500">
+                  Batal
+                </button>
+                <button type="submit" className="px-5 py-2 bg-champagne-500 hover:bg-champagne-400 text-charcoal-900 font-bold rounded-xl shadow-gold">
+                  Simpan Staf
                 </button>
               </div>
             </form>

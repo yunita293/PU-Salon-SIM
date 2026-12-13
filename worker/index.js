@@ -846,6 +846,21 @@ export default {
           return jsonResponse({ ok: false, error: 'Role tidak valid.' }, 400);
         }
 
+        const nextEmail = body?.email !== undefined ? normalizeEmail(body.email) : target.email;
+        if (!isValidEmail(nextEmail)) {
+          return jsonResponse({ ok: false, error: 'Format email tidak valid.' }, 400);
+        }
+        if (nextEmail !== target.email) {
+          const duplicate = await env.DB.prepare(
+            'SELECT id FROM users WHERE email = ? AND id <> ?'
+          )
+            .bind(nextEmail, id)
+            .first();
+          if (duplicate) {
+            return jsonResponse({ ok: false, error: 'Email sudah digunakan akun lain.' }, 409);
+          }
+        }
+
         const nextActive =
           body?.is_active !== undefined ? (body.is_active ? 1 : 0) : target.is_active;
         if (target.id === session.uid && nextActive === 0) {
@@ -865,19 +880,23 @@ export default {
         const bumpVersion = nextRole !== target.role || nextActive !== target.is_active;
 
         await env.DB.prepare(
-          `UPDATE users SET name = ?, role = ?, is_active = ?,
+          `UPDATE users SET email = ?, name = ?, role = ?, is_active = ?,
              token_version = token_version + ?
            WHERE id = ?`
         )
-          .bind(nextName, nextRole, nextActive, bumpVersion ? 1 : 0, id)
+          .bind(nextEmail, nextName, nextRole, nextActive, bumpVersion ? 1 : 0, id)
           .run();
 
         await writeAudit(env.DB, session, 'UPDATE', 'users', {
           userId: id,
+          email: nextEmail,
           role: nextRole,
           isActive: nextActive
         });
-        return jsonResponse({ ok: true });
+        return jsonResponse({
+          ok: true,
+          user: { id, email: nextEmail, name: nextName, role: nextRole, is_active: nextActive }
+        });
       }
 
       if (url.pathname.endsWith('/password') && url.pathname.startsWith('/api/users/') && method === 'POST') {
