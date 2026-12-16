@@ -102,7 +102,7 @@ setiap push ke `main` (atau manual).
 
 **Sekali saja — simpan sebagai secret GitHub:**
 
-1. Buka fork Anda: `https://github.com/yunita293/PU-Salon-SIM`.
+1. Buka repo utama: `https://github.com/yunita293/PU-Salon-SIM-App`.
 2. **Settings → Secrets and variables → Actions → New repository secret**.
 3. Name: `CLOUDFLARE_API_TOKEN`, Value: token dari langkah di atas.
    *(Nama `CLOUDFLARE_API_TOKEN2` juga diterima oleh workflow — berguna jika nama
@@ -115,7 +115,7 @@ setiap push ke `main` (atau manual).
 - Push ke `main` → workflow **Deploy ke Cloudflare** otomatis:
   `npm ci` → `npm run build` (termasuk security check) → `wrangler deploy`.
 - Atau manual: **Actions → Deploy ke Cloudflare → Run workflow**.
-- Jika fork baru menonaktifkan Actions, buka tab **Actions** dan klik
+- Jika Actions masih nonaktif di repo baru, buka tab **Actions** dan klik
   **I understand my workflows, go ahead and enable them**.
 
 > Pada push pertama sebelum secret diset, workflow **tidak gagal**; ia menampilkan

@@ -157,10 +157,10 @@ Ringkas:
 ### Langkah Instalasi
 ```bash
 # 1. Clone repositori
-git clone https://github.com/lucrra/PU-Salon-SIM.git
+git clone git@github.com:yunita293/PU-Salon-SIM-App.git
 
 # 2. Masuk ke direktori proyek
-cd PU-Salon-SIM
+cd PU-Salon-SIM-App
 
 # 3. Instal dependensi
 npm install
