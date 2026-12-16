@@ -22,7 +22,7 @@ const fieldClass =
   'w-full px-3.5 py-2.5 rounded-xl bg-ivory-50 border border-ivory-300 text-xs text-charcoal-800 placeholder:text-charcoal-300 focus:outline-none focus:ring-4 focus:ring-champagne-200/60 focus:border-champagne-300 transition';
 
 export const AccountManagement = () => {
-  const { apiFetch, showToast, currentUser, refreshSession } = useApp();
+  const { apiFetch, showToast, currentUser, refreshSession, generateRecoveryCode } = useApp();
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -117,6 +117,23 @@ export const AccountManagement = () => {
       setResetPassword('');
     } catch {
       showToast('error', 'Gagal Reset Password', 'Tidak dapat menghubungi server.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const createRecoveryCode = async (user) => {
+    setSaving(true);
+    try {
+      const res = await generateRecoveryCode(user.id);
+      if (!res.success) {
+        showToast('error', 'Gagal Membuat Kode', res.message || 'Coba lagi.');
+        return;
+      }
+      showToast('success', 'Kode Pemulihan Dibuat', 'Salin dan simpan kode yang tampil — hanya ditampilkan sekali.');
+      loadUsers();
+    } catch {
+      showToast('error', 'Gagal Membuat Kode', 'Tidak dapat menghubungi server.');
     } finally {
       setSaving(false);
     }
@@ -297,6 +314,20 @@ export const AccountManagement = () => {
                     className="px-2.5 py-1.5 rounded-lg bg-white border border-ivory-300 text-[11px] font-semibold text-charcoal-700 hover:bg-ivory-50 inline-flex items-center gap-1.5"
                   >
                     <KeyRound className="w-3 h-3" /> Reset Password
+                  </button>
+
+                  <button
+                    onClick={() => createRecoveryCode(user)}
+                    disabled={saving}
+                    className="px-2.5 py-1.5 rounded-lg bg-white border border-ivory-300 text-[11px] font-semibold text-charcoal-700 hover:bg-ivory-50 inline-flex items-center gap-1.5 disabled:opacity-60"
+                    title="Buat kode untuk opsi Lupa Password"
+                  >
+                    <ShieldCheck className="w-3 h-3" /> Kode Pemulihan
+                    {user.has_recovery ? (
+                      <span className="text-[9px] font-bold text-emerald-600">AKTIF</span>
+                    ) : (
+                      <span className="text-[9px] font-bold text-charcoal-400">BELUM</span>
+                    )}
                   </button>
 
                   <button

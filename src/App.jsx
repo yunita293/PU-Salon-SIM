@@ -17,6 +17,7 @@ import { PayrollModule } from './components/payroll/PayrollModule';
 import { AnalyticsModule } from './components/analytics/AnalyticsModule';
 import { CommandPalette } from './components/layout/CommandPalette';
 import { ReceiptModal } from './components/common/ReceiptModal';
+import { RecoveryCodeModal } from './components/common/RecoveryCodeModal';
 import { LoadingScreen } from './components/common/LoadingScreen';
 import { canRoleAccessTab } from './utils/authSecurity';
 import { recordVisit } from './utils/visitAnalytics';
@@ -147,6 +148,7 @@ const AppContent = () => {
       </div>
 
       <ReceiptModal />
+      <RecoveryCodeModal />
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
       <Toast toast={toast} />
       {splash.show && <LoadingScreen fading={splash.fading} />}

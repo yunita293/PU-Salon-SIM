@@ -173,6 +173,7 @@ Migrasi yang harus ada:
 | --- | --- |
 | `0001_init.sql` | Tabel `app_state` & `audit_logs`. |
 | `0002_auth.sql` | Tabel `users` (password ter-hash PBKDF2-SHA256), `login_attempts`, dan kolom `app_state.version` untuk deteksi konflik. |
+| `0003_recovery.sql` | Kolom `users.recovery_hash` & `recovery_created_at` untuk opsi **Lupa Password**. Worker juga menambahkan kolom ini otomatis pada database lama. |
 
 Jika belum login: `npm run cf:login`.
 
@@ -203,8 +204,12 @@ Lalu buka website:
 2. Setelah masuk, buka **Akun & Staf** untuk menambah akun Admin/Staf. Setiap
    akun dibuat dengan password sendiri — tidak ada password demo.
 3. Pastikan dashboard tampil dan data termuat.
-4. Tambah/ubah data, refresh, pastikan tersimpan (tersinkron ke D1).
-5. Cek header keamanan aktif:
+4. **Simpan kode pemulihan** yang muncul setelah akun Owner dibuat (16 karakter,
+   ditampilkan sekali). Kode ini dipakai lewat tombol **“Lupa password?”** di
+   halaman masuk. Kode untuk akun lain bisa dibuat Owner di **Akun & Staf →
+   Kode Pemulihan**.
+5. Tambah/ubah data, refresh, pastikan tersimpan (tersinkron ke D1).
+6. Cek header keamanan aktif:
 
    ```bash
    curl -I https://pu-salon-sim.pusalon.workers.dev/
@@ -213,6 +218,17 @@ Lalu buka website:
 
 > Header diatur oleh `public/_headers` yang disalin Vite ke `dist/` dan dibaca
 > Cloudflare Workers Assets.
+
+### Pemulihan darurat (Owner lupa password & kode pemulihan)
+
+```bash
+node scripts/reset-owner-password.mjs owner@salonanda.com "PasswordBaru123"
+# atau: node scripts/reset-owner-password.mjs owner@salonanda.com --random
+```
+
+Skrip mencetak satu perintah `npx wrangler d1 execute ... --remote` berisi hash
+PBKDF2 (format sama dengan worker). Jalankan perintah tersebut, lalu login dengan
+password baru. Semua sesi lama akun itu otomatis berakhir.
 
 ---
 

@@ -197,9 +197,10 @@ export const CRMModule = () => {
 
   // Filtered Customers
   const filteredCustomers = customers.filter(c => {
-    const matchesSearch = c.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                          c.phone.includes(searchQuery) ||
-                          (c.address && c.address.toLowerCase().includes(searchQuery.toLowerCase()));
+    const q = searchQuery.toLowerCase();
+    const matchesSearch = String(c.name || '').toLowerCase().includes(q) ||
+                          String(c.phone || '').includes(searchQuery) ||
+                          String(c.address || '').toLowerCase().includes(q);
     const matchesTier = tierFilter === 'all' || c.tier === tierFilter;
     return matchesSearch && matchesTier;
   });
@@ -498,19 +499,19 @@ export const CRMModule = () => {
                         <div className="text-[11px] text-charcoal-500 flex items-center gap-3 mt-0.5">
                           <span>{privacyMode ? maskPhone(c.phone) : c.phone}</span>
                           <span>•</span>
-                          <span>{c.visitCount} Kunjungan</span>
+                          <span>{c.visitCount || 0} Kunjungan</span>
                         </div>
                       </div>
                     </div>
 
                     <div className="text-right">
                       <div className="text-xs font-bold text-champagne-800">
-                        Rp {c.totalSpent.toLocaleString('id-ID')}
+                        Rp {Number(c.totalSpent || 0).toLocaleString('id-ID')}
                       </div>
                       <div className="text-[10px] text-charcoal-400">Total Belanja</div>
                       <div className="text-[10px] font-bold text-amber-600 flex items-center justify-end gap-0.5">
                         <Award className="w-2.5 h-2.5" />
-                        {getCustomerPoints(c).toLocaleString('id-ID')} poin
+                        {Number(getCustomerPoints(c) || 0).toLocaleString('id-ID')} poin
                       </div>
                     </div>
                   </div>
@@ -528,7 +529,7 @@ export const CRMModule = () => {
               <div className="flex items-start justify-between pb-4 border-b border-ivory-200">
                 <div className="flex items-center gap-3">
                   <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-champagne-600 to-gold-500 text-white font-serif font-bold text-lg flex items-center justify-center shadow-glow-pink">
-                    {selectedCustomer.name.slice(0, 2).toUpperCase()}
+                    {String(selectedCustomer.name || '?').slice(0, 2).toUpperCase()}
                   </div>
                   <div>
                     <h3 className="font-serif font-bold text-base text-charcoal-900">{selectedCustomer.name}</h3>
@@ -621,7 +622,7 @@ export const CRMModule = () => {
                   <div className="text-right text-[10px] text-charcoal-300">
                     <div>Total belanja</div>
                     <div className="text-xs font-bold text-champagne-200">
-                      Rp {selectedCustomer.totalSpent.toLocaleString('id-ID')}
+                      Rp {Number(selectedCustomer.totalSpent || 0).toLocaleString('id-ID')}
                     </div>
                   </div>
                 </div>
@@ -677,7 +678,7 @@ export const CRMModule = () => {
                           </div>
                         </div>
                         <div className="font-bold text-champagne-800 text-right">
-                          Rp {trx.total.toLocaleString('id-ID')}
+                          Rp {Number(trx.total ?? trx.totalAmount ?? 0).toLocaleString('id-ID')}
                         </div>
                       </div>
                     ))

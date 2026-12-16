@@ -34,6 +34,9 @@ Dokumen ini menjelaskan kontrol keamanan yang diterapkan pada **PU Salon & Barbe
 - **Auto-logout setelah 30 menit tanpa aktivitas** (mouse, keyboard, sentuhan, scroll).
 - **Rate limit login:** maksimal 8 kegagalan per email dan 40 kegagalan per IP dalam 15 menit (IP dipisah agar satu jaringan NAT tidak memblokir semua akun). Kegagalan dicatat di `login_attempts` dan dibersihkan otomatis setelah 1 hari.
 - Endpoint setup (`/api/auth/setup`) otomatis mati setelah ada user pertama, sehingga tidak bisa dipakai untuk membuat Owner tambahan tanpa izin.
+- **Opsi "Lupa Password" memakai kode pemulihan.** Saat Owner pertama dibuat, server membuat kode acak 16 karakter dan menampilkannya **sekali**; kode disimpan sebagai hash PBKDF2 (kolom `users.recovery_hash`). Owner dapat membuat/mengganti kode akun mana pun dari **Akun & Staf → Kode Pemulihan**.
+- `POST /api/auth/recover` (publik) memverifikasi email + kode pemulihan, lalu mengganti password, menaikkan `token_version` (semua sesi lama berakhir), **merotasi kode pemulihan**, dan mencatat `RECOVER_PASSWORD` di audit log. Endpoint memakai batas percobaan yang sama dengan login (8 per email / 40 per IP per 15 menit). Kode lama otomatis tidak berlaku setelah dipakai.
+- Jika Owner benar-benar kehilangan password **dan** kode pemulihan, pemulihan darurat dilakukan oleh operator dengan `node scripts/reset-owner-password.mjs` (mencetak perintah SQL berisi hash PBKDF2; tidak menyimpan kredensial apa pun di repo).
 
 ### 2.3 Data sensitif pelanggan (PII)
 
@@ -59,7 +62,7 @@ Header yang dikirim:
 ### 2.5 API D1 (Cloudflare Worker)
 
 - `POST /api/auth/login` memverifikasi password terhadap hash di tabel `users`, lalu mengembalikan **bearer token HMAC-SHA256** (masa berlaku 12 jam).
-- Endpoint publik hanya `/api/health`, `/api/auth/status`, `/api/auth/login`, dan `/api/auth/setup` (aktif hanya saat belum ada user).
+- Endpoint publik hanya `/api/health`, `/api/auth/status`, `/api/auth/login`, `/api/auth/setup` (aktif hanya saat belum ada user), dan `/api/auth/recover` (wajib email + kode pemulihan yang sah).
 - **Semua endpoint `/api/*` lain wajib token.** Tanpa token yang valid, `/api/state` mengembalikan **401 Unauthorized**.
 - Matriks otorisasi:
 
@@ -69,9 +72,9 @@ Header yang dikirim:
   | Tulis semua state | ✅ | ✅ | hanya `appointments`, `transactions`, `customers` |
   | Lihat PII asli | ✅ | ✅ | ❌ (tersamarkan) |
   | Bulk write / reset state | ✅ | ✅ / ❌ | ❌ |
-  | Kelola akun (buat, role, nonaktif, reset password) | ✅ | baca daftar saja | ❌ |
+  | Kelola akun (buat, role, nonaktif, reset password, kode pemulihan) | ✅ | baca daftar saja | ❌ |
 
-- **Audit log:** login, setup, setiap tulis/bulk/reset state, perubahan user, reset password, dan penonaktifan dicatat di `audit_logs` (aktor, role, detail).
+- **Audit log:** login, setup, setiap tulis/bulk/reset state, perubahan user, perubahan email, reset password, pembuatan kode pemulihan, pemulihan via kode (`RECOVER_PASSWORD`), dan penonaktifan dicatat di `audit_logs` (aktor, role, detail).
 - **Kontrol konflik:** setiap key di `app_state` punya `version`. Client mengirim `baseVersion`; jika sudah berubah, server mengembalikan **409 `VERSION_CONFLICT`** beserta versi terbaru, bukan menimpa diam-diam.
 - Owner terakhir yang aktif tidak bisa dinonaktifkan/dihapus, dan user tidak bisa menonaktifkan/menghapus akun sendiri.
 - Token disimpan di `sessionStorage` dan dihapus saat logout/auto-logout. Frontend tetap bisa dipakai offline (tanpa worker) memakai `localStorage`.

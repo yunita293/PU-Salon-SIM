@@ -15,7 +15,8 @@
     "cf:deploy": "wrangler deploy",
     "db:create": "wrangler d1 create pu-salon-db",
     "db:migrate": "wrangler d1 migrations apply pu-salon-db --remote",
-    "db:migrate:local": "wrangler d1 migrations apply pu-salon-db --local"
+    "db:migrate:local": "wrangler d1 migrations apply pu-salon-db --local",
+    "auth:reset": "node scripts/reset-owner-password.mjs"
   },
   "dependencies": {
     "clsx": "^2.1.1",

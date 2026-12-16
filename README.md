@@ -120,6 +120,7 @@ Sistem Informasi Manajemen Enterprise Resource Planning (ERP) modern, responsif,
 - **Tidak ada akun demo / password hardcoded.** Kunjungan pertama membuat akun Owner lewat layar setup; akun berikutnya dibuat dari menu **Akun & Staf**. Password disimpan sebagai hash PBKDF2-SHA256 di D1.
 - **Otorisasi di server, bukan di UI.** Staf tidak bisa membaca `finances`, tidak bisa menulis modul inventaris/keuangan, dan menerima PII pelanggan yang sudah tersamarkan. Setiap perubahan state dicatat di `audit_logs`.
 - **Sesi login** disimpan di `sessionStorage`, divalidasi ulang ke server, dan berakhir otomatis setelah 30 menit tanpa aktivitas. Reset password / nonaktifkan akun langsung mencabut token lama.
+- **Lupa password:** tombol **“Lupa password?”** di halaman masuk memakai *kode pemulihan* 16 karakter (dibuat otomatis saat setup Owner, atau kapan saja lewat **Akun & Staf → Kode Pemulihan**). Kode disimpan sebagai hash dan dirotasi setiap kali dipakai. Untuk pemulihan darurat, jalankan `npm run auth:reset -- <email> "<password baru>"`.
 - **Mode Privasi** aktif secara default: nomor HP, alamat, dan tanggal lahir pelanggan disamarkan. Hanya Owner/Admin yang dapat menampilkannya.
 - **Konflik data** dideteksi dengan versi per-key; penyimpanan yang menimpa perubahan pengguna lain ditolak (409) alih-alih menimpa diam-diam.
 - **Ekspor CSV** dilindungi dari formula injection.

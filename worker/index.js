@@ -134,6 +134,37 @@ async function verifyPassword(password, stored) {
 }
 
 /* ------------------------------------------------------------------ *
+ * Kode pemulihan (opsi "Lupa Password")
+ *
+ * Kode dibuat acak, hanya ditampilkan sekali ke pengguna, dan disimpan
+ * sebagai hash PBKDF2 (sama seperti password). Berguna saat Owner lupa
+ * password dan tidak ada akun lain yang bisa mereset.
+ * ------------------------------------------------------------------ */
+
+const RECOVERY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // tanpa I, O, 0, 1
+const RECOVERY_GROUPS = 4;
+const RECOVERY_GROUP_LENGTH = 4;
+
+const normalizeRecoveryCode = (value) =>
+  String(value || '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '');
+
+const formatRecoveryCode = (raw) => {
+  const normalized = normalizeRecoveryCode(raw);
+  return normalized.match(/.{1,4}/g)?.join('-') || '';
+};
+
+function generateRecoveryCode() {
+  const bytes = crypto.getRandomValues(
+    new Uint8Array(RECOVERY_GROUPS * RECOVERY_GROUP_LENGTH)
+  );
+  let out = '';
+  for (const byte of bytes) out += RECOVERY_ALPHABET[byte % RECOVERY_ALPHABET.length];
+  return formatRecoveryCode(out);
+}
+
+/* ------------------------------------------------------------------ *
  * Token HMAC
  * ------------------------------------------------------------------ */
 
@@ -238,6 +269,16 @@ async function ensureSchema(db) {
   const hasVersion = (columns.results || []).some((col) => col.name === 'version');
   if (!hasVersion) {
     await db.prepare('ALTER TABLE app_state ADD COLUMN version INTEGER NOT NULL DEFAULT 1').run();
+  }
+
+  // Kode pemulihan (lupa password) — kolom ditambahkan otomatis pada DB lama.
+  const userColumns = await db.prepare('PRAGMA table_info(users)').all();
+  const userColumnNames = new Set((userColumns.results || []).map((col) => col.name));
+  if (!userColumnNames.has('recovery_hash')) {
+    await db.prepare('ALTER TABLE users ADD COLUMN recovery_hash TEXT').run();
+  }
+  if (!userColumnNames.has('recovery_created_at')) {
+    await db.prepare('ALTER TABLE users ADD COLUMN recovery_created_at TEXT').run();
   }
 }
 
@@ -486,11 +527,19 @@ export default {
         if (passwordError) return jsonResponse({ ok: false, error: passwordError }, 400);
 
         const id = crypto.randomUUID();
+        const recoveryCode = generateRecoveryCode();
         await env.DB.prepare(
-          `INSERT INTO users (id, email, name, role, password_hash, is_active, token_version)
-           VALUES (?, ?, ?, 'owner', ?, 1, 1)`
+          `INSERT INTO users (id, email, name, role, password_hash, is_active, token_version,
+             recovery_hash, recovery_created_at)
+           VALUES (?, ?, ?, 'owner', ?, 1, 1, ?, datetime('now'))`
         )
-          .bind(id, email, name, await hashPassword(password, passwordIterations))
+          .bind(
+            id,
+            email,
+            name,
+            await hashPassword(password, passwordIterations),
+            await hashPassword(normalizeRecoveryCode(recoveryCode), passwordIterations)
+          )
           .run();
 
         const user = { id, email, name, role: 'owner', token_version: 1 };
@@ -500,6 +549,7 @@ export default {
           ok: true,
           token: await createToken(secret, user),
           expiresIn: TOKEN_TTL_SECONDS,
+          recoveryCode,
           user: { id, email, name, role: 'owner' }
         });
       }
@@ -556,6 +606,77 @@ export default {
           expiresIn: TOKEN_TTL_SECONDS,
           user: { id: user.id, email: user.email, name: user.name, role: user.role }
         });
+      }
+
+      // Lupa password: verifikasi kode pemulihan, lalu pasang password baru.
+      if (url.pathname === '/api/auth/recover' && method === 'POST') {
+        const body = await request.json().catch(() => ({}));
+        const email = normalizeEmail(body?.email);
+        const recoveryCode = normalizeRecoveryCode(body?.recoveryCode);
+        const newPassword = String(body?.newPassword || '');
+        const ip = clientIp(request);
+
+        if (!email || !recoveryCode) {
+          return jsonResponse({ ok: false, error: 'Email dan kode pemulihan wajib diisi.' }, 400);
+        }
+        const passwordError = validatePassword(newPassword);
+        if (passwordError) return jsonResponse({ ok: false, error: passwordError }, 400);
+
+        const failures = await countRecentFailures(env.DB, 'email', email);
+        const ipFailures = await countRecentFailures(env.DB, 'ip', ip);
+        if (failures >= LOGIN_MAX_EMAIL_FAILURES || ipFailures >= LOGIN_MAX_IP_FAILURES) {
+          return jsonResponse(
+            {
+              ok: false,
+              error: `Terlalu banyak percobaan. Coba lagi dalam ${LOGIN_WINDOW_MINUTES} menit.`
+            },
+            429
+          );
+        }
+
+        const user = await env.DB.prepare(
+          'SELECT id, email, name, role, recovery_hash, is_active FROM users WHERE email = ?'
+        )
+          .bind(email)
+          .first();
+
+        const valid =
+          user?.is_active && user?.recovery_hash
+            ? await verifyPassword(recoveryCode, user.recovery_hash)
+            : false;
+
+        await recordLoginAttempt(env.DB, email, ip, Boolean(valid));
+
+        if (!valid) {
+          return jsonResponse(
+            { ok: false, error: 'Email atau kode pemulihan tidak sesuai.' },
+            401
+          );
+        }
+
+        const nextRecoveryCode = generateRecoveryCode();
+        await env.DB.prepare(
+          `UPDATE users
+             SET password_hash = ?, recovery_hash = ?, recovery_created_at = datetime('now'),
+                 token_version = token_version + 1
+           WHERE id = ?`
+        )
+          .bind(
+            await hashPassword(newPassword, passwordIterations),
+            await hashPassword(normalizeRecoveryCode(nextRecoveryCode), passwordIterations),
+            user.id
+          )
+          .run();
+
+        await writeAudit(
+          env.DB,
+          { email: user.email, role: user.role },
+          'RECOVER_PASSWORD',
+          'users',
+          { userId: user.id }
+        );
+
+        return jsonResponse({ ok: true, recoveryCode: nextRecoveryCode });
       }
 
       /* ---------------- wajib login ---------------- */
@@ -787,7 +908,8 @@ export default {
           return jsonResponse({ ok: false, error: 'Forbidden.' }, 403);
         }
         const { results } = await env.DB.prepare(
-          `SELECT id, email, name, role, is_active, created_at, last_login_at
+          `SELECT id, email, name, role, is_active, created_at, last_login_at,
+             CASE WHEN recovery_hash IS NULL THEN 0 ELSE 1 END AS has_recovery
            FROM users ORDER BY created_at ASC`
         ).all();
         return jsonResponse({ ok: true, users: results || [] });
@@ -923,6 +1045,37 @@ export default {
 
         await writeAudit(env.DB, session, 'RESET_PASSWORD', 'users', { userId: id });
         return jsonResponse({ ok: true });
+      }
+
+      // Buat / ganti kode pemulihan akun (khusus Owner). Kode hanya tampil sekali.
+      if (
+        url.pathname.endsWith('/recovery-code') &&
+        url.pathname.startsWith('/api/users/') &&
+        method === 'POST'
+      ) {
+        if (!isOwner(session)) {
+          return jsonResponse({ ok: false, error: 'Forbidden: hanya Owner.' }, 403);
+        }
+        const id = decodeURIComponent(
+          url.pathname.slice('/api/users/'.length, url.pathname.length - '/recovery-code'.length)
+        );
+        const target = await env.DB.prepare('SELECT id, email FROM users WHERE id = ?')
+          .bind(id)
+          .first();
+        if (!target) return jsonResponse({ ok: false, error: 'User tidak ditemukan.' }, 404);
+
+        const recoveryCode = generateRecoveryCode();
+        await env.DB.prepare(
+          `UPDATE users SET recovery_hash = ?, recovery_created_at = datetime('now') WHERE id = ?`
+        )
+          .bind(
+            await hashPassword(normalizeRecoveryCode(recoveryCode), passwordIterations),
+            id
+          )
+          .run();
+
+        await writeAudit(env.DB, session, 'GENERATE_RECOVERY_CODE', 'users', { userId: id });
+        return jsonResponse({ ok: true, recoveryCode });
       }
 
       if (url.pathname.startsWith('/api/users/') && method === 'DELETE') {

@@ -392,6 +392,7 @@ export const AppProvider = ({ children }) => {
 
   // Autentikasi — sepenuhnya divalidasi server. Tidak ada kredensial di klien.
   const [authStatus, setAuthStatus] = useState({ loading: true, setupRequired: false, hasUsers: false });
+  const [pendingRecoveryCode, setPendingRecoveryCode] = useState(null);
 
   const refreshAuthStatus = async () => {
     try {
@@ -493,8 +494,9 @@ export const AppProvider = ({ children }) => {
 
       setAuthStatus({ loading: false, setupRequired: false, hasUsers: true });
       applySession(data.user, data.token);
+      if (data.recoveryCode) setPendingRecoveryCode(data.recoveryCode);
       showToast('success', 'Akun Owner Dibuat', `Selamat datang, ${data.user.name}.`);
-      return { success: true };
+      return { success: true, recoveryCode: data.recoveryCode || null };
     } catch {
       return { success: false, message: 'Tidak dapat menghubungi server.' };
     }
@@ -535,6 +537,43 @@ export const AppProvider = ({ children }) => {
       return null;
     }
   };
+
+  // Lupa password: verifikasi kode pemulihan lalu pasang password baru.
+  const recoverAccount = async ({ email, recoveryCode, newPassword }) => {
+    try {
+      const res = await fetch('/api/auth/recover', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, recoveryCode, newPassword })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ok) {
+        return { success: false, message: data?.error || 'Gagal memulihkan akun.' };
+      }
+      return { success: true, recoveryCode: data.recoveryCode || null };
+    } catch {
+      return { success: false, message: 'Tidak dapat menghubungi server.' };
+    }
+  };
+
+  // Owner: buat kode pemulihan baru untuk sebuah akun (kode hanya tampil sekali).
+  const generateRecoveryCode = async (userId) => {
+    try {
+      const res = await apiFetch(`/api/users/${encodeURIComponent(userId)}/recovery-code`, {
+        method: 'POST'
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ok) {
+        return { success: false, message: data?.error || 'Gagal membuat kode pemulihan.' };
+      }
+      setPendingRecoveryCode(data.recoveryCode || null);
+      return { success: true, recoveryCode: data.recoveryCode || null };
+    } catch {
+      return { success: false, message: 'Tidak dapat menghubungi server.' };
+    }
+  };
+
+  const dismissRecoveryCode = () => setPendingRecoveryCode(null);
 
   // Owner: perbarui profil akun sendiri (nama, foto, kontak, jabatan)
   const updateOwnerProfile = (updates) => {
@@ -2045,6 +2084,10 @@ export const AppProvider = ({ children }) => {
         setupOwner,
         changePassword,
         refreshSession,
+        recoverAccount,
+        generateRecoveryCode,
+        pendingRecoveryCode,
+        dismissRecoveryCode,
         apiFetch,
         login,
         logout,
