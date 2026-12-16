@@ -20,3 +20,6 @@ dist-ssr
 secrets/
 .secrets/
 .wrangler/
+
+# Artefak cache Vite
+vite.config.js.timestamp-*

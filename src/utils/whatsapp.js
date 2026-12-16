@@ -41,7 +41,7 @@ export const buildReceiptMessage = (receipt, salonProfile) => {
     (receipt.customerId
       ? `Poin CRM: +${receipt.pointsEarned || 0} poin${receipt.tierUpgraded ? ` (Naik ke ${receipt.tierAfter})` : ''}\n`
       : '') +
-    `\nTerima kasih telah berkunjung ke ${salonProfile?.name || 'PU Salon & Barbershop'}!`
+    `\nTerima kasih sudah memilih *${salonProfile?.name || 'PU Salon & Barbershop'}* 🤍 Sampai jumpa lagi! ✨`
   );
 };
 

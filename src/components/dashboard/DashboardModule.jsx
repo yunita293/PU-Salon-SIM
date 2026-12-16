@@ -79,6 +79,7 @@ export const DashboardModule = () => {
   const lowStockProducts = products.filter(p => p.currentStock <= p.minStock);
 
   const days = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+  const monthsShort = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
   const chartDays = Array.from({ length: 7 }, (_, i) => {
     const d = new Date();
     d.setDate(d.getDate() - (6 - i));
@@ -136,7 +137,10 @@ export const DashboardModule = () => {
   });
 
   const chartSeries = [...chartDays, ...forecastDays];
-  const maxChartRevenue = Math.max(...chartSeries.map(d => d.total), 500000);
+  // Skala batang mengikuti nilai tertinggi yang sebenarnya (+12% ruang), bukan angka tetap.
+  const maxChartValue = Math.max(...chartSeries.map(d => d.total), 0);
+  const maxChartRevenue = maxChartValue > 0 ? maxChartValue * 1.12 : 1;
+  const maxForecast = Math.max(...forecastDays.map(d => d.total), 1);
   const predictedWeekly = forecastDays.reduce((sum, d) => sum + d.total, 0);
   const predictedDaily = Math.round(predictedWeekly / 7);
   const actualDailyAvg = Math.round(actualWeekly / 7);
@@ -617,7 +621,7 @@ export const DashboardModule = () => {
             {/* 3. Laba Bersih */}
             <div className="p-4 rounded-2xl bg-gradient-to-br from-champagne-50/80 via-white to-gold-50/40 border border-champagne-300 shadow-soft">
               <div className="flex items-center justify-between">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-champagne-800">
+                <span className="text-[11px] md:text-xs font-extrabold uppercase tracking-wide text-champagne-900">
                   Laba Bersih (Net Profit)
                 </span>
                 <div className="w-8 h-8 rounded-xl bg-champagne-100 text-champagne-700 flex items-center justify-center">
@@ -670,7 +674,7 @@ export const DashboardModule = () => {
                 Klik pada kartu bulan untuk melihat rincian keuangan periode tersebut.
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-3 text-[10px] font-semibold text-charcoal-600">
+            <div className="flex flex-wrap items-center gap-3 text-[11px] font-bold text-charcoal-700">
               <span className="flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500" /> Pemasukan
               </span>
@@ -755,7 +759,7 @@ export const DashboardModule = () => {
             </div>
             <table className="w-full text-left text-xs border-collapse">
               <thead>
-                <tr className="border-b border-ivory-200 text-[10px] font-bold uppercase tracking-wider text-charcoal-400">
+                <tr className="border-b border-ivory-200 text-[11px] font-extrabold uppercase tracking-wider text-charcoal-600">
                   <th className="py-2.5 px-3">Periode</th>
                   <th className="py-2.5 px-3 text-right">Pemasukan</th>
                   <th className="py-2.5 px-3 text-right">Pengeluaran</th>
@@ -856,9 +860,11 @@ export const DashboardModule = () => {
               )}
             </div>
 
-            <div className="mt-4 pt-3 border-t border-ivory-200 flex items-center justify-between text-[10px] text-charcoal-500">
-              <span>Laba Bersih {activeMonthData ? activeMonthData.shortLabel : ''}:</span>
-              <span className="font-bold text-emerald-700 text-xs">
+            <div className="mt-4 flex items-center justify-between gap-3 rounded-xl bg-emerald-50/80 border border-emerald-200 px-3.5 py-2.5">
+              <span className="text-xs font-extrabold text-charcoal-700">
+                Laba Bersih {activeMonthData ? activeMonthData.shortLabel : ''}:
+              </span>
+              <span className="font-display font-extrabold text-emerald-800 text-sm">
                 {activeMonthData ? formatIDR(activeMonthData.netProfit) : 'Rp 0'}
               </span>
             </div>
@@ -887,9 +893,11 @@ export const DashboardModule = () => {
               </div>
             </div>
 
-            <div className="h-52 flex items-end gap-1.5 border-b border-ivory-200 px-1 pb-1">
+            <div className="h-60 flex items-end gap-1.5 border-b border-ivory-200 px-1 pb-1">
               {chartSeries.map((item, idx) => {
-                const heightPercent = maxChartRevenue > 0 ? Math.max(6, (item.total / maxChartRevenue) * 100) : 6;
+                const heightPercent = item.total > 0
+                  ? Math.min(100, Math.max(4, (item.total / maxChartRevenue) * 100))
+                  : 0;
                 const isToday = idx === 6;
                 const isForecast = !!item.isForecast;
                 const isFirstForecast = idx === 7;
@@ -926,69 +934,129 @@ export const DashboardModule = () => {
               <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-violet-200 border border-dashed border-violet-400" /> Prediksi</span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4">
-              <div className="surface-flat p-3">
-                <div className="text-[9px] font-bold uppercase tracking-wider text-charcoal-400">Prediksi 7 Hari</div>
-                <div className="font-display text-sm font-extrabold text-charcoal-900 mt-1">{formatIDR(predictedWeekly)}</div>
-                <span className={`chip mt-1.5 ${isFlat ? 'bg-violet-50 text-violet-700 border border-violet-200' : isGrowing ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-600 border border-rose-200'}`}>
-                  {isFlat ? <Sparkles className="w-3 h-3" /> : isGrowing ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
-                  {isFlat ? 'Estimasi stabil' : `${growthPct >= 0 ? '+' : ''}${growthPct.toFixed(1)}%`}
-                </span>
-              </div>
-              <div className="surface-flat p-3">
-                <div className="text-[9px] font-bold uppercase tracking-wider text-charcoal-400">Rata-rata Harian</div>
-                <div className="font-display text-sm font-extrabold text-charcoal-900 mt-1">{formatIDR(avgDaily)}</div>
-                <div className="text-[10px] text-charcoal-400 mt-1.5">Aktual + prediksi</div>
-              </div>
-              <div className="surface-flat p-3">
-                <div className="text-[9px] font-bold uppercase tracking-wider text-charcoal-400">Proyeksi 30 Hari</div>
-                <div className="font-display text-sm font-extrabold gradient-text mt-1">{formatIDR(monthlyProjection)}</div>
-                <div className="text-[10px] text-charcoal-400 mt-1.5">Berdasarkan tren terkini</div>
-              </div>
-            </div>
           </div>
 
-          {/* Prediksi & Rekomendasi */}
-          <div className="surface p-6">
-            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 mb-4">
-              <div>
-                <h3 className="font-display text-base font-bold text-charcoal-900 flex items-center gap-2">
-                  <span className="w-7 h-7 rounded-xl bg-gradient-to-tr from-violet-500 to-blue-400 text-white flex items-center justify-center shadow-glow-violet">
-                    <Lightbulb className="w-4 h-4" />
-                  </span>
-                  Prediksi &amp; Rekomendasi
-                </h3>
-                <p className="text-[11px] text-charcoal-400 mt-1">
-                  Dihitung otomatis dari tren 7 hari terakhir menggunakan regresi linear sederhana.
-                </p>
+          {/* Prediksi & Rekomendasi — dua panel terpisah namun berdampingan */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+            {/* Panel 1: Prediksi */}
+            <div className="surface p-6">
+              <div className="flex items-start justify-between gap-3 mb-4">
+                <div>
+                  <h3 className="font-display text-base font-bold text-charcoal-900 flex items-center gap-2">
+                    <span className="w-7 h-7 rounded-xl bg-gradient-to-tr from-violet-500 to-blue-400 text-white flex items-center justify-center shadow-glow-violet">
+                      <BarChart3 className="w-4 h-4" />
+                    </span>
+                    Prediksi
+                  </h3>
+                  <p className="text-[11px] text-charcoal-400 mt-1">
+                    Estimasi omzet 7 hari ke depan dari tren saat ini.
+                  </p>
+                </div>
+                <span className={`chip shrink-0 border ${isFlat ? 'bg-violet-50 text-violet-700 border-violet-200' : isGrowing ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-rose-50 text-rose-600 border-rose-200'}`}>
+                  {isFlat ? <Sparkles className="w-3.5 h-3.5" /> : isGrowing ? <TrendingUp className="w-3.5 h-3.5" /> : <TrendingDown className="w-3.5 h-3.5" />}
+                  {isFlat ? 'Stabil' : `${growthPct >= 0 ? '+' : ''}${growthPct.toFixed(1)}%`}
+                </span>
               </div>
-              <span className={`chip shrink-0 ${isFlat ? 'bg-violet-50 text-violet-700 border border-violet-200' : isGrowing ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-600 border border-rose-200'}`}>
-                {isFlat ? <Sparkles className="w-3.5 h-3.5" /> : isGrowing ? <TrendingUp className="w-3.5 h-3.5" /> : <TrendingDown className="w-3.5 h-3.5" />}
-                {isFlat ? 'Estimasi stabil' : isGrowing ? 'Prospek naik' : 'Perlu perhatian'}
-              </span>
+
+              <div className="rounded-2xl border border-ivory-300/80 overflow-hidden">
+                <div className="grid grid-cols-[1fr_auto] gap-3 px-4 py-2 bg-ivory-100/70 text-[9px] font-bold uppercase tracking-wider text-charcoal-400">
+                  <span>Metrik</span>
+                  <span className="text-right">Nilai</span>
+                </div>
+                <div className="divide-y divide-ivory-200 text-xs">
+                  <div className="grid grid-cols-[1fr_auto] gap-3 px-4 py-3 items-center">
+                    <span className="text-charcoal-600">Prediksi 7 Hari</span>
+                    <span className="font-display font-bold text-charcoal-900">{formatIDR(predictedWeekly)}</span>
+                  </div>
+                  <div className="grid grid-cols-[1fr_auto] gap-3 px-4 py-3 items-center">
+                    <span className="text-charcoal-600">Rata-rata Harian</span>
+                    <span className="font-display font-bold text-charcoal-900">{formatIDR(avgDaily)}</span>
+                  </div>
+                  <div className="grid grid-cols-[1fr_auto] gap-3 px-4 py-3 items-center bg-gradient-to-r from-violet-50/70 to-blue-50/50">
+                    <span className="font-semibold text-charcoal-700">Proyeksi 30 Hari</span>
+                    <span className="font-display font-extrabold gradient-text">{formatIDR(monthlyProjection)}</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Rincian prediksi per hari */}
+              <div className="mt-3 rounded-2xl border border-ivory-300/80 overflow-hidden">
+                <div className="flex items-center justify-between px-4 py-2 bg-gradient-to-r from-violet-50 to-blue-50/60">
+                  <span className="text-[9px] font-bold uppercase tracking-wider text-violet-700">Rincian Prediksi 7 Hari</span>
+                  <span className="text-[9px] font-bold uppercase tracking-wider text-charcoal-400">Estimasi</span>
+                </div>
+                <div className="divide-y divide-ivory-200">
+                  {forecastDays.map((d) => {
+                    const dt = new Date(`${d.date}T00:00:00`);
+                    const dateLabel = `${d.label}, ${dt.getDate()} ${monthsShort[dt.getMonth()]}`;
+                    const barPct = Math.min(100, Math.max(4, (d.total / maxForecast) * 100));
+                    return (
+                      <div key={d.date} className="px-4 py-2">
+                        <div className="flex items-center justify-between gap-3 text-[11px]">
+                          <span className="text-charcoal-500 font-medium">{dateLabel}</span>
+                          <span className="font-display font-bold text-charcoal-900">{formatIDR(d.total)}</span>
+                        </div>
+                        <div className="mt-1 h-1.5 rounded-full bg-ivory-100 overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-gradient-to-r from-violet-400 to-blue-400 transition-all duration-500"
+                            style={{ width: `${barPct}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="flex items-center justify-between px-4 py-2.5 border-t border-ivory-200 bg-gradient-to-r from-violet-50/70 to-blue-50/50">
+                  <span className="text-[11px] font-bold text-charcoal-700">Total 7 Hari</span>
+                  <span className="font-display font-extrabold gradient-text">{formatIDR(predictedWeekly)}</span>
+                </div>
+              </div>
+
+              <p className="text-[10px] text-charcoal-400 mt-3 leading-relaxed">
+                {!hasTrend
+                  ? 'Data transaksi masih sedikit — prediksi memakai rata-rata hari aktif 30 hari terakhir.'
+                  : 'Dihitung otomatis dari tren 7 hari terakhir menggunakan regresi linear sederhana.'}
+              </p>
             </div>
 
-            <div className="grid sm:grid-cols-2 gap-2.5">
-              {recommendations.slice(0, 4).map((rec, i) => {
-                const Icon = rec.icon;
-                return (
-                  <div key={i} className="surface-flat p-3 flex items-start gap-3 hover:shadow-soft transition-shadow">
-                    <div className={`w-9 h-9 rounded-xl bg-gradient-to-tr ${rec.tint} text-white flex items-center justify-center shrink-0`}>
-                      <Icon className="w-4 h-4" />
+            {/* Panel 2: Rekomendasi */}
+            <div className="surface p-6">
+              <div className="flex items-start justify-between gap-3 mb-4">
+                <div>
+                  <h3 className="font-display text-base font-bold text-charcoal-900 flex items-center gap-2">
+                    <span className="w-7 h-7 rounded-xl bg-gradient-to-tr from-champagne-500 to-gold-400 text-charcoal-900 flex items-center justify-center shadow-glow-pink">
+                      <Lightbulb className="w-4 h-4" />
+                    </span>
+                    Rekomendasi
+                  </h3>
+                  <p className="text-[11px] text-charcoal-400 mt-1">
+                    Langkah yang bisa dilakukan berdasarkan kondisi saat ini.
+                  </p>
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-ivory-300/80 overflow-hidden divide-y divide-ivory-200">
+                {recommendations.slice(0, 4).map((rec, i) => {
+                  const Icon = rec.icon;
+                  return (
+                    <div key={i} className="px-4 py-3 flex items-start gap-3 hover:bg-ivory-50/70 transition-colors">
+                      <div className={`w-8 h-8 rounded-xl bg-gradient-to-tr ${rec.tint} text-white flex items-center justify-center shrink-0`}>
+                        <Icon className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[11px] font-bold text-charcoal-900 leading-snug">{rec.title}</div>
+                        <p className="text-[10px] text-charcoal-500 leading-relaxed mt-0.5">{rec.desc}</p>
+                        <button
+                          onClick={() => setActiveTab(rec.tab)}
+                          className="mt-1.5 text-[10px] font-bold text-champagne-700 hover:text-champagne-800 inline-flex items-center gap-1"
+                        >
+                          {rec.cta} <ArrowRight className="w-3 h-3" />
+                        </button>
+                      </div>
                     </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="text-[11px] font-bold text-charcoal-900 leading-snug">{rec.title}</div>
-                      <p className="text-[10px] text-charcoal-500 leading-relaxed mt-0.5">{rec.desc}</p>
-                      <button
-                        onClick={() => setActiveTab(rec.tab)}
-                        className="mt-1.5 text-[10px] font-bold text-champagne-700 hover:text-champagne-800 inline-flex items-center gap-1"
-                      >
-                        {rec.cta} <ArrowRight className="w-3 h-3" />
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
           </div>
 

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import { Sidebar } from './components/layout/Sidebar';
 import { Header } from './components/layout/Header';
@@ -14,13 +14,62 @@ import { ProcurementModule } from './components/procurement/ProcurementModule';
 import { SCMModule } from './components/scm/SCMModule';
 import { UserManagementModule } from './components/users/UserManagementModule';
 import { PayrollModule } from './components/payroll/PayrollModule';
+import { AnalyticsModule } from './components/analytics/AnalyticsModule';
+import { CommandPalette } from './components/layout/CommandPalette';
 import { ReceiptModal } from './components/common/ReceiptModal';
+import { LoadingScreen } from './components/common/LoadingScreen';
 import { canRoleAccessTab } from './utils/authSecurity';
+import { recordVisit } from './utils/visitAnalytics';
 import { CheckCircle2, AlertCircle, Info, ShieldAlert } from 'lucide-react';
+
+const SPLASH_HOLD = 1000; // splash tampil ±1 detik
+const SPLASH_FADE = 200;  // fade ke dashboard
 
 const AppContent = () => {
   const { activeTab, setActiveTab, toast, isAuthenticated, userRole } = useApp();
   const [mobileMenu, setMobileMenu] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [splash, setSplash] = useState({ show: false, fading: false });
+  const wasAuthenticated = useRef(isAuthenticated);
+
+  // Tampilkan splash hanya sekali saat status login berubah false -> true
+  useEffect(() => {
+    if (!wasAuthenticated.current && isAuthenticated) {
+      const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      const hold = reduceMotion ? 120 : SPLASH_HOLD;
+
+      setSplash({ show: true, fading: false });
+      const fadeTimer = setTimeout(() => setSplash({ show: true, fading: true }), hold);
+      const hideTimer = setTimeout(() => setSplash({ show: false, fading: false }), hold + SPLASH_FADE);
+      wasAuthenticated.current = isAuthenticated;
+
+      return () => {
+        clearTimeout(fadeTimer);
+        clearTimeout(hideTimer);
+      };
+    }
+
+    wasAuthenticated.current = isAuthenticated;
+  }, [isAuthenticated]);
+
+  // Rekam kunjungan halaman untuk modul Analitik Website
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    recordVisit(activeTab);
+  }, [isAuthenticated, activeTab]);
+
+  // Pintasan papan perintah (Ctrl/Cmd + K)
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const onKeyDown = (event) => {
+      if ((event.ctrlKey || event.metaKey) && String(event.key).toLowerCase() === 'k') {
+        event.preventDefault();
+        setPaletteOpen((open) => !open);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isAuthenticated]);
 
   if (!isAuthenticated) {
     return (
@@ -71,6 +120,8 @@ const AppContent = () => {
         return <FinanceModule />;
       case 'payroll':
         return <PayrollModule />;
+      case 'analytics':
+        return <AnalyticsModule />;
       case 'procurement':
         return <ProcurementModule />;
       case 'users':
@@ -85,7 +136,7 @@ const AppContent = () => {
       <Sidebar mobileOpen={mobileMenu} onClose={() => setMobileMenu(false)} />
 
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-        <Header onOpenMenu={() => setMobileMenu(true)} />
+        <Header onOpenMenu={() => setMobileMenu(true)} onOpenSearch={() => setPaletteOpen(true)} />
         <main className="flex-1 overflow-y-auto scroll-thin">
           <div className="max-w-7xl mx-auto p-4 md:p-7">
             <div key={activeTab} className="animate-fadeUp">
@@ -96,7 +147,9 @@ const AppContent = () => {
       </div>
 
       <ReceiptModal />
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
       <Toast toast={toast} />
+      {splash.show && <LoadingScreen fading={splash.fading} />}
     </div>
   );
 };

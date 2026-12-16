@@ -18,15 +18,24 @@ import {
   Edit2,
   Trash2,
   X,
-  Clock
+  Clock,
+  Camera,
+  ImagePlus,
+  Upload,
+  RotateCcw,
+  BookOpen,
+  LayoutGrid
 } from 'lucide-react';
 import {
   PRICE_LIST_CATEGORIES,
+  DEFAULT_SERVICE_IMAGE,
   SALON_GALLERY,
   HERO_IMAGE,
   formatIDR,
   priceLabel
 } from '../../data/priceList';
+import { compressImageFile } from '../../utils/imageUpload';
+import { BookMenu } from './BookMenu';
 
 const iconFor = (id) => {
   const map = {
@@ -61,9 +70,36 @@ const accents = [
 ];
 
 export const PriceListModule = () => {
-  const { setActiveTab, products, services, addService, updateService, deleteService, userRole } = useApp();
+  const {
+    setActiveTab,
+    products,
+    services,
+    addService,
+    updateService,
+    deleteService,
+    priceCategoryImages,
+    setPriceCategoryImage,
+    userRole,
+    showToast
+  } = useApp();
   const [active, setActive] = useState('all');
   const [query, setQuery] = useState('');
+  const [viewMode, setViewMode] = useState(() => {
+    try {
+      return localStorage.getItem('pu_salon_pricelist_view') === 'book' ? 'book' : 'grid';
+    } catch {
+      return 'grid';
+    }
+  });
+  const changeView = (mode) => {
+    setViewMode(mode);
+    try {
+      localStorage.setItem('pu_salon_pricelist_view', mode);
+    } catch {
+      /* localStorage tidak tersedia — abaikan */
+    }
+  };
+  const [imageProcessing, setImageProcessing] = useState(false);
   const canManageServices = userRole === 'owner' || userRole === 'admin';
 
   const [isServiceModalOpen, setIsServiceModalOpen] = useState(false);
@@ -74,12 +110,13 @@ export const PriceListModule = () => {
     category: 'Barbershop',
     price: '',
     duration: 45,
-    description: ''
+    description: '',
+    image: ''
   });
 
   const openAddService = () => {
     setEditingServiceId(null);
-    setServiceForm({ code: '', name: '', category: 'Barbershop', price: '', duration: 45, description: '' });
+    setServiceForm({ code: '', name: '', category: 'Barbershop', price: '', duration: 45, description: '', image: '' });
     setIsServiceModalOpen(true);
   };
 
@@ -91,9 +128,24 @@ export const PriceListModule = () => {
       category: svc.category || 'Treatment',
       price: svc.price || '',
       duration: svc.duration || 45,
-      description: svc.description || ''
+      description: svc.description || '',
+      image: svc.image || ''
     });
     setIsServiceModalOpen(true);
+  };
+
+  // Kompres & pasang gambar hasil upload (file → data URL JPEG).
+  const pickImageFile = async (file, onDone) => {
+    if (!file) return;
+    setImageProcessing(true);
+    try {
+      const { dataUrl } = await compressImageFile(file);
+      onDone(dataUrl);
+    } catch (err) {
+      showToast('error', 'Gagal Memuat Gambar', err?.message || 'Gambar tidak dapat diproses.');
+    } finally {
+      setImageProcessing(false);
+    }
   };
 
   const handleSaveService = (e) => {
@@ -147,7 +199,7 @@ export const PriceListModule = () => {
     <div className="space-y-8">
       {/* Hero */}
       <section className="relative overflow-hidden rounded-[2rem] shadow-luxury">
-        <img src={HERO_IMAGE} alt="PU Salon Studio" className="absolute inset-0 w-full h-full object-cover" />
+        <img src={HERO_IMAGE} alt="PU Salon &amp; Barbershop" className="absolute inset-0 w-full h-full object-cover" />
         <div className="absolute inset-0 bg-gradient-to-r from-charcoal-950/90 via-charcoal-900/75 to-champagne-800/40" />
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_85%_20%,rgba(222,77,133,.35),transparent_45%),radial-gradient(circle_at_15%_90%,rgba(46,150,96,.32),transparent_45%)]" />
 
@@ -229,16 +281,61 @@ export const PriceListModule = () => {
             className="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-white/85 border border-ivory-300 text-xs text-charcoal-700 placeholder:text-charcoal-400 focus:outline-none focus:ring-4 focus:ring-champagne-200/60 focus:border-champagne-300"
           />
         </div>
+
+        <div className="flex items-center gap-1 bg-white/85 border border-ivory-300 rounded-2xl p-1 shrink-0 w-fit">
+          <button
+            onClick={() => changeView('grid')}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-[11px] font-bold transition ${
+              viewMode === 'grid' ? 'bg-charcoal-900 text-white shadow-sm' : 'text-charcoal-500 hover:text-charcoal-800'
+            }`}
+            title="Tampilan kartu"
+          >
+            <LayoutGrid className="w-3.5 h-3.5" /> Grid
+          </button>
+          <button
+            onClick={() => changeView('book')}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-[11px] font-bold transition ${
+              viewMode === 'book' ? 'bg-gradient-to-r from-champagne-600 to-gold-600 text-white shadow-glow-pink' : 'text-charcoal-500 hover:text-charcoal-800'
+            }`}
+            title="Tampilan buku menu"
+          >
+            <BookOpen className="w-3.5 h-3.5" /> Buku
+          </button>
+        </div>
       </div>
 
       {/* Menu book */}
+      {viewMode === 'book' ? (
+        <BookMenu
+          categories={categories}
+          priceCategoryImages={priceCategoryImages}
+          canManage={canManageServices}
+          onImage={setPriceCategoryImage}
+          onPickImage={pickImageFile}
+          onBookNow={() => setActiveTab('booking')}
+          IconFor={iconFor}
+        />
+      ) : (
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
         {categories.map(cat => {
           const Icon = iconFor(cat.id);
+          const coverImage = priceCategoryImages[cat.id] || cat.image;
           return (
             <article key={cat.id} className="surface overflow-hidden group">
               <header className={`relative px-6 py-5 bg-gradient-to-r ${cat.accent} text-white`}>
-                <div className="flex items-start justify-between gap-4">
+                {coverImage && (
+                  <>
+                    <img
+                      src={coverImage}
+                      alt={`Gambar ${cat.name}`}
+                      loading="lazy"
+                      className="absolute inset-0 w-full h-full object-cover opacity-50"
+                      onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-r from-charcoal-950/90 via-charcoal-900/60 to-charcoal-900/20" />
+                  </>
+                )}
+                <div className="relative z-10 flex items-start justify-between gap-4">
                   <div className="flex items-center gap-3">
                     <div className="w-11 h-11 rounded-2xl bg-white/20 border border-white/25 backdrop-blur flex items-center justify-center">
                       <Icon className="w-5 h-5" />
@@ -253,9 +350,29 @@ export const PriceListModule = () => {
                       </p>
                     </div>
                   </div>
-                  <span className="chip bg-white/15 border border-white/25 text-white shrink-0">
-                    {countOf(cat)} item
-                  </span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {canManageServices && (
+                      <label
+                        className="chip bg-white/15 border border-white/25 text-white cursor-pointer hover:bg-white/30 transition-colors"
+                        title="Ganti gambar kategori menu"
+                      >
+                        <Camera className="w-3 h-3" /> Ganti
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            e.target.value = '';
+                            pickImageFile(file, (dataUrl) => setPriceCategoryImage(cat.id, dataUrl));
+                          }}
+                        />
+                      </label>
+                    )}
+                    <span className="chip bg-white/15 border border-white/25 text-white">
+                      {countOf(cat)} item
+                    </span>
+                  </div>
                 </div>
                 <div className="absolute inset-0 bg-gradient-sheen opacity-40 pointer-events-none" />
               </header>
@@ -311,8 +428,9 @@ export const PriceListModule = () => {
           );
         })}
       </div>
+      )}
 
-      {categories.length === 0 && (
+      {viewMode === 'grid' && categories.length === 0 && (
         <div className="surface p-10 text-center text-sm text-charcoal-500">
           Tidak ada layanan yang cocok dengan pencarian “{query}”.
         </div>
@@ -387,7 +505,7 @@ export const PriceListModule = () => {
               <Sparkles className="w-3.5 h-3.5" /> Galeri
             </span>
             <h2 className="font-display text-xl font-bold text-charcoal-900 mt-2">Momen di PU Salon</h2>
-            <p className="text-xs text-charcoal-500 mt-1">Lihat suasana studio, hasil styling, dan treatment favorit pelanggan.</p>
+            <p className="text-xs text-charcoal-500 mt-1">Lihat suasana salon, hasil styling, dan treatment favorit pelanggan.</p>
           </div>
           <button onClick={() => setActiveTab('booking')} className="btn-ghost self-start md:self-auto">
             Reservasi Kursi <ArrowRight className="w-4 h-4" />
@@ -435,52 +553,84 @@ export const PriceListModule = () => {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-          {services.map(svc => (
-            <div key={svc.id} className="p-4 rounded-2xl bg-ivory-50 border border-ivory-200 flex flex-col justify-between gap-2">
-              <div>
-                <div className="flex items-start justify-between gap-2">
-                  <span className="px-2 py-0.5 rounded-lg bg-champagne-100 text-champagne-800 text-[10px] font-bold">
-                    {svc.code || 'SRV'} · {svc.category}
-                  </span>
-                  {canManageServices && (
-                    <div className="flex items-center gap-1">
-                      <button
-                        onClick={() => openEditService(svc)}
-                        className="p-1 text-charcoal-400 hover:text-charcoal-800 rounded-lg hover:bg-ivory-200"
-                        title="Edit layanan"
-                      >
-                        <Edit2 className="w-3.5 h-3.5" />
-                      </button>
-                      {userRole === 'owner' && (
-                        <button
-                          onClick={() => deleteService(svc.id)}
-                          className="p-1 text-rose-400 hover:text-rose-700 rounded-lg hover:bg-rose-50"
-                          title="Hapus layanan"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-                <div className="font-bold text-sm text-charcoal-900 mt-2">{svc.name}</div>
-                {svc.description && <p className="text-[11px] text-charcoal-500 mt-1 line-clamp-2">{svc.description}</p>}
+          {services.map(svc => {
+            const serviceImage = svc.image || DEFAULT_SERVICE_IMAGE;
+            return (
+            <div key={svc.id} className="rounded-2xl bg-ivory-50 border border-ivory-200 overflow-hidden flex flex-col">
+              <div className="relative h-36 bg-ivory-200">
+                <img
+                  src={serviceImage}
+                  alt={svc.name}
+                  loading="lazy"
+                  className="w-full h-full object-cover"
+                  onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                />
+                {canManageServices && (
+                  <label
+                    className="absolute bottom-2 right-2 px-2.5 py-1.5 rounded-xl bg-charcoal-900/75 text-white text-[10px] font-bold flex items-center gap-1 cursor-pointer hover:bg-charcoal-900/90 transition-colors"
+                    title="Ganti foto layanan"
+                  >
+                    <Camera className="w-3 h-3" /> Ganti foto
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        pickImageFile(file, (dataUrl) => updateService(svc.id, { image: dataUrl }));
+                      }}
+                    />
+                  </label>
+                )}
               </div>
-              <div className="pt-2 border-t border-ivory-200 flex items-center justify-between text-xs">
-                <span className="inline-flex items-center gap-1 text-charcoal-500 text-[11px]">
-                  <Clock className="w-3 h-3" /> {svc.duration || 45} menit
-                </span>
-                <span className="font-display font-bold text-champagne-800">{formatIDR(svc.price)}</span>
+              <div className="p-4 flex flex-col justify-between gap-2 flex-1">
+                <div>
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="px-2 py-0.5 rounded-lg bg-champagne-100 text-champagne-800 text-[10px] font-bold">
+                      {svc.code || 'SRV'} · {svc.category}
+                    </span>
+                    {canManageServices && (
+                      <div className="flex items-center gap-1">
+                        <button
+                          onClick={() => openEditService(svc)}
+                          className="p-1 text-charcoal-400 hover:text-charcoal-800 rounded-lg hover:bg-ivory-200"
+                          title="Edit layanan"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                        </button>
+                        {userRole === 'owner' && (
+                          <button
+                            onClick={() => deleteService(svc.id)}
+                            className="p-1 text-rose-400 hover:text-rose-700 rounded-lg hover:bg-rose-50"
+                            title="Hapus layanan"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  <div className="font-bold text-sm text-charcoal-900 mt-2">{svc.name}</div>
+                  {svc.description && <p className="text-[11px] text-charcoal-500 mt-1 line-clamp-2">{svc.description}</p>}
+                </div>
+                <div className="pt-2 border-t border-ivory-200 flex items-center justify-between text-xs">
+                  <span className="inline-flex items-center gap-1 text-charcoal-500 text-[11px]">
+                    <Clock className="w-3 h-3" /> {svc.duration || 45} menit
+                  </span>
+                  <span className="font-display font-bold text-champagne-800">{formatIDR(svc.price)}</span>
+                </div>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       </section>
 
       {/* Modal Tambah / Edit Layanan */}
       {isServiceModalOpen && (
         <div className="fixed inset-0 bg-charcoal-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-ivory-200 space-y-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-ivory-200 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-ivory-200 pb-3">
               <h3 className="font-serif font-bold text-lg text-charcoal-900">
                 {editingServiceId ? 'Edit Layanan Salon' : 'Tambah Layanan Salon Baru'}
@@ -550,6 +700,54 @@ export const PriceListModule = () => {
                     onChange={(e) => setServiceForm(p => ({ ...p, duration: e.target.value }))}
                     className="w-full px-3 py-2 bg-ivory-100 border border-ivory-300 rounded-xl"
                   />
+                </div>
+              </div>
+              <div>
+                <label className="block font-bold text-charcoal-700 mb-1">Gambar Layanan</label>
+                <div className="flex items-center gap-3">
+                  <div className="w-20 h-20 rounded-xl overflow-hidden bg-ivory-100 border border-ivory-300 shrink-0">
+                    {serviceForm.image ? (
+                      <img src={serviceForm.image} alt="Pratinjau layanan" className="w-full h-full object-cover" />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center text-charcoal-300">
+                        <ImagePlus className="w-6 h-6" />
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex-1 min-w-0 space-y-2">
+                    <label
+                      className={`btn-brand px-3 py-2 text-[11px] w-fit cursor-pointer ${imageProcessing ? 'opacity-60 pointer-events-none' : ''}`}
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      {imageProcessing ? 'Memproses…' : 'Upload Gambar'}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          pickImageFile(file, (dataUrl) => setServiceForm(p => ({ ...p, image: dataUrl })));
+                        }}
+                      />
+                    </label>
+                    <input
+                      type="url"
+                      value={serviceForm.image.startsWith('data:') ? '' : serviceForm.image}
+                      onChange={(e) => setServiceForm(p => ({ ...p, image: e.target.value }))}
+                      placeholder="atau tempel URL gambar"
+                      className="w-full px-3 py-2 bg-ivory-100 border border-ivory-300 rounded-xl"
+                    />
+                    {serviceForm.image && (
+                      <button
+                        type="button"
+                        onClick={() => setServiceForm(p => ({ ...p, image: '' }))}
+                        className="text-[11px] font-semibold text-rose-600 flex items-center gap-1"
+                      >
+                        <RotateCcw className="w-3 h-3" /> Hapus gambar
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
               <div>
